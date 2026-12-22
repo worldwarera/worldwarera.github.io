@@ -1,7 +1,7 @@
 import { createView } from './view.js';
 import { createGame, command, step, coast, applySnapshot, cityRate, unitCost, foundProblem, TICK, UNITS, KINDS, MAX_NATIONS } from './sim.js';
 import { runAI } from './ai.js';
-import { hostRoom, joinRoom, cleanCode, cleanName } from './net.js';
+import { hostRoom, joinRoom, cleanCode, cleanName, VERSION } from './net.js';
 import { flagSvg } from './flags.js';
 import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKey } from './mapgen.js';
 import { center, neighbors, SQ3 } from './hex.js';
@@ -178,5 +178,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 if (cleanCode(location.hash).length === 5) $('joinCode').value = cleanCode(location.hash);
-show('home');
+$('version').textContent = VERSION; show('home');
 window.__wwe = { get G() { return G; }, get me() { return me; }, view, act }; // 자동 검사용

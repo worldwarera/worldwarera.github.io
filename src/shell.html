@@ -38,7 +38,7 @@ label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:10px}in
   <div class="pane" id="home"><h1>World War Era</h1><p>가상 국가를 이끌고 땅을 탐험하며 도시를 넓혀 보세요.</p><p id="error" role="alert" hidden></p>
     <label>내 이름<input id="name" maxlength="12" autocomplete="off" placeholder="친구에게 보일 이름"></label>
     <button id="solo">혼자 하기 (AI 상대)</button><button id="host">친구와 할 방 만들기</button>
-    <form id="join" class="row"><input id="joinCode" maxlength="5" autocomplete="off" spellcheck="false" placeholder="방 코드 5글자" aria-label="방 코드"><button>들어가기</button></form></div>
+    <form id="join" class="row"><input id="joinCode" maxlength="5" autocomplete="off" spellcheck="false" placeholder="방 코드 5글자" aria-label="방 코드"><button>들어가기</button></form><p>버전 <span id="version"></span></p></div>
   <form class="pane" id="setup" hidden><h2 id="setupTitle"></h2>
     <div id="roomBox"><p>친구에게 아래 코드나 초대 주소를 보내세요.</p><div class="row" style="align-items:center;justify-content:space-between"><span id="code"></span><button type="button" id="copy">초대 주소 복사</button></div><ul id="people"></ul></div>
     <label>맵 크기<select id="size"></select></label><label>맵 종류<select id="type"></select></label><label>국가 수<select id="players"></select></label>
