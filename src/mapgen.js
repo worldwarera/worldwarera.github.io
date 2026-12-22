@@ -19,7 +19,14 @@ export const RESOURCES = [null,
   { key: 'oil', name: '석유', icon: '🛢️', yield: [0, 3, 0], era: 6 }];
 const RES = Object.fromEntries(RESOURCES.map((r, i) => r && [r.key, i]).filter(Boolean));
 export const SIZES = { normal: { name: '보통', w: 76, h: 48 }, large: { name: '큼', w: 96, h: 60 }, huge: { name: '매우 큼', w: 116, h: 72 } };
-export const TYPES = { pangaea: '하나의 대륙', continents: '두 대륙' };
+// land: 큰 땅덩이 [가로 위치, 세로 위치, 가로 반지름, 세로 반지름] (-1~1), sea: 바다 비율, isles: 작은 섬 [넓이 1000칸마다 개수, 가장 작은 넓이, 가장 큰 넓이]
+export const TYPES = { isles: '두 대륙과 섬들', trio: '두 대륙, 큰 섬, 작은 섬들', bigisle: '큰 섬 하나와 작은 섬들', archipelago: '여러 섬나라', continents: '두 대륙', pangaea: '하나의 대륙' };
+const PLAN = {
+  isles: { land: [[-0.54, 0, 0.36, 0.8], [0.54, 0, 0.36, 0.8]], sea: 0.64, isles: [4.6, 4, 22] },
+  trio: { land: [[-0.62, -0.08, 0.3, 0.78], [0.62, 0.05, 0.3, 0.78], [0, 0.32, 0.2, 0.42]], sea: 0.64, isles: [4.2, 4, 18] },
+  bigisle: { land: [[0, 0, 0.66, 0.68]], sea: 0.62, isles: [5.4, 4, 26] },
+  archipelago: { land: [[-0.66, -0.5, 0.25, 0.36], [0, -0.55, 0.25, 0.32], [0.66, -0.48, 0.25, 0.36], [-0.64, 0.5, 0.25, 0.36], [0.02, 0.48, 0.27, 0.38], [0.66, 0.52, 0.25, 0.34]], sea: 0.64, isles: [4.6, 3, 16] },
+};
 
 export const isWater = (map, id) => map.terrain[id] <= T.LAKE;
 export const isPassable = (map, id) => !isWater(map, id) && map.relief[id] !== 2;
@@ -53,15 +60,16 @@ export function generateMap({ seed, size = 'large', type = 'pangaea', players = 
 function build(s, { w, h }, type, players) {
   const n = w * h, rng = makeRng(s);
   const map = { w, h, seed: s, terrain: new Uint8Array(n), relief: new Uint8Array(n), feature: new Uint8Array(n), resource: new Uint8Array(n), rivers: new Set(), starts: [] };
-  const height = new Float32Array(n);
+  const height = new Float32Array(n), plan = PLAN[type], shift = plan ? plan.land.map(([a, b, c, d], i) => { const j = k => noise2(s + 700 + i * 9 + k, i * 3.7, k * 5.3) - 0.5; return [a + j(1) * 0.1, b + j(2) * 0.16, c * (1 + j(3) * 0.16), d * (1 + j(4) * 0.16)]; }) : [], flip = plan && noise2(s + 699, 1.5, 2.5) > 0.5 ? -1 : 1;
+  const blobs = (u, v) => { let a = 9, b = 9; for (const [x, y, w, t] of shift) { const e = Math.hypot((u * flip - x) / w, (v - y) / t); if (e < a) { b = a; a = e; } else if (e < b) b = e; } return a * a * 0.6 + (b < 9 ? Math.max(0, 0.34 - (b - a)) * 1.5 : 0); }; // 땅덩이 사이에는 반드시 바다가 흐른다
   for (let id = 0; id < n; id++) {
     const c = id % w, r = (id - c) / w, x = c + 0.5 * (r & 1), u = x / w * 2 - 1, v = r / (h - 1) * 2 - 1;
     const wob = (fbm(s + 7, x * 0.09, r * 0.09, 2) - 0.5) * 0.3;
     const d = type === 'continents' ? Math.hypot((Math.abs(u + wob) - 0.5) / 0.46, v / 0.95) : Math.hypot(u / 0.9, v / 0.92);
-    height[id] = fbm(s, x * 0.11, r * 0.13, 5) * 1.25 - d * d * 0.62;
+    height[id] = fbm(s, x * 0.11, r * 0.13, 5) * (plan ? 0.95 : 1.25) - (plan ? blobs(u + wob * 0.35, v + wob * 0.5) : d * d * 0.62);
     if (c < 2 || r < 2 || c >= w - 2 || r >= h - 2) height[id] = -9;
   }
-  const sea = Float32Array.from(height).sort()[Math.floor(n * (type === 'continents' ? 0.6 : 0.55))];
+  const sea = Float32Array.from(height).sort()[Math.floor(n * (plan?.sea ?? (type === 'continents' ? 0.6 : 0.55)))]; if (plan) raiseIsles(map, makeRng(s + 41), height, sea, plan.isles);
   const land = []; for (let id = 0; id < n; id++) if (height[id] > sea) land.push(id);
   // 산맥과 언덕: 능선 노이즈의 상위 비율로 뽑아 맵마다 양이 일정하다
   const ridge = new Float32Array(n);
@@ -80,10 +88,28 @@ function build(s, { w, h }, type, players) {
     if (map.relief[id] < 2 && t !== T.DESERT && t !== T.SNOW && noise2(s + 171, x * 0.45, r * 0.45) + wet * 0.6 > 0.92) map.feature[id] = temp > 0.78 && wet > mid ? 2 : 1;
   }
   const water = components(map, id => height[id] <= sea);
-  for (const g of water.groups) { const lake = g.length < 12; for (const id of g) map.terrain[id] = lake ? T.LAKE : neighbors(map, id).some(k => height[k] > sea) ? T.COAST : T.OCEAN; }
+  for (const g of water.groups) { const lake = g.length < 12; for (const id of g) map.terrain[id] = lake ? T.LAKE : (plan ? within(map, id, 2) : neighbors(map, id)).some(k => height[k] > sea) ? T.COAST : T.OCEAN; } // 섬이 있는 맵은 얕은 바다가 넓어 항해술만으로 섬에 닿는다
   carveRivers(map, rng, height, land);
-  placeResources(map, rng);
+  placeResources(map, rng); if (plan) enrichIsles(map, rng);
   return placeStarts(map, rng, players) ? map : null;
+}
+// 큰 땅에서 조금 떨어진 바다에 작은 섬을 솟게 한다. 가까운 섬과 먼 섬이 섞이고, 몇 개씩 모여 있기도 하다
+function raiseIsles(map, rng, height, sea, [rate, lo, hi]) {
+  const n = map.w * map.h, land = id => height[id] > sea, edge = id => { const c = id % map.w, r = (id - c) / map.w; return c < 3 || r < 3 || c >= map.w - 3 || r >= map.h - 3; };
+  let left = Math.round(n / 1000 * rate), near = null; const free = (id, gap) => !edge(id) && !within(map, id, gap).some(land);
+  for (let tries = 0; tries < 6000 && left > 0; tries++) {
+    const pool = near && rng.next() < 0.45 ? within(map, near, 7) : null, at = pool ? rng.pick(pool) : rng.int(n); if (!free(at, 3)) continue; if (!pool && rng.next() < 0.6 && !within(map, at, 6).some(land)) continue; // 절반 넘게는 육지에서 배로 금방 닿는 곳에
+    const want = lo + Math.floor((hi - lo) * rng.next() ** 1.7), isle = [at], seen = new Set(isle); for (let k = 0; k < 200 && isle.length < want; k++) { const t = rng.pick(neighbors(map, rng.pick(isle))); if (!seen.has(t) && free(t, 2)) { seen.add(t); isle.push(t); } }
+    if (isle.length < lo) continue; for (const t of isle) height[t] = sea + 0.06 + rng.next() * 0.1; near = at; left--;
+  }
+}
+// 작은 섬에는 값진 자원을 두어 배를 타고 갈 이유를 만든다
+function enrichIsles(map, rng) {
+  const { groups } = components(map, id => !isWater(map, id)); for (const g of groups) {
+    if (g.length >= 60) continue; const flat = rng.shuffle(g.filter(t => map.relief[t] !== 2)), rich = ['gem', 'gold', 'iron', 'oil', 'coal', 'gem', 'horse']; if (!flat.length) { map.relief[g[0]] = 1; flat.push(g[0]); }
+    flat.slice(0, 1 + Math.round(g.length / 9)).forEach(t => { map.resource[t] = RES[rng.pick(rich)]; if (map.terrain[t] === T.SNOW || map.terrain[t] === T.DESERT) map.terrain[t] = T.PLAINS; });
+    for (const t of rng.shuffle([...new Set(g.flatMap(t => neighbors(map, t)))].filter(t => map.terrain[t] === T.COAST)).slice(0, 2)) map.resource[t] = RES.fish;
+  }
 }
 // 강은 타일 사이 변을 따라 흐른다. 꼭짓점 = 맞닿은 타일 셋.
 function carveRivers(map, rng, height, land) {

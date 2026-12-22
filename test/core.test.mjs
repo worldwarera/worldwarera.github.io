@@ -106,10 +106,26 @@ test('협상: 양을 정한 거래, 거절, 역제안, 협박', () => {
   const G = pair('deal'); for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 200; } const none = { t: 'offer', to: 1 };
   assert.notEqual(command(G, 0, none), ''); assert.notEqual(command(G, 0, { ...none, give: { gold: 1e5 } }), ''); assert.notEqual(command(G, 0, { ...none, give: { res: { oil: 3 } } }), '');
   G.map.resource[G.cities[0].territory.find(t => t !== G.cities[0].tile)] = 7; const n = (hasIron => G.cities[0].territory.filter(t => G.map.resource[t] === 7).length)();
-  assert.equal(command(G, 0, { ...none, give: { res: { iron: 1 } }, want: { gold: 50, gpm: 10 } }), ''); let x = G.offers[0]; assert.notEqual(command(G, 0, { t: 'answer', id: x.id, yes: true }), ''); assert.equal(command(G, 1, { t: 'offer', to: 0, re: x.id, want: { res: { iron: 1 } }, give: { gold: 30 } }), ''); assert.equal(G.offers.length, 1); x = G.offers[0]; assert.equal(x.turn, 1);
+  assert.equal(command(G, 0, { ...none, give: { res: { iron: 1 } }, want: { gold: 50, pg: 10 } }), ''); let x = G.offers[0]; assert.notEqual(command(G, 0, { t: 'answer', id: x.id, yes: true }), ''); assert.equal(command(G, 1, { t: 'offer', to: 0, re: x.id, want: { res: { iron: 1 } }, give: { gold: 30 } }), ''); assert.equal(G.offers.length, 1); x = G.offers[0]; assert.equal(x.turn, 1);
   const b = G.S[1].gold; assert.equal(command(G, 0, { t: 'answer', id: x.id, yes: true }), ''); assert.equal(G.S[1].gold, b - 30); assert.equal(G.S[1].imp.iron, 1); assert.equal(G.S[0].imp.iron, -1); assert.ok(n >= 1);
   const w = JSON.parse(JSON.stringify(snapshotFor(G, 1, {}))); assert.equal(w.d[1].length, 1); run(G, 301); assert.equal(G.deals.length, 0); assert.ok(!(G.S[1].imp.iron > 0));
   assert.equal(command(G, 0, { ...none, threat: true, want: { gold: 20 } }), ''); command(G, 1, { t: 'answer', id: G.offers.at(-1).id }); assert.ok(G.S[0].cause[1] > G.tick); assert.notEqual(command(G, 0, { ...none, threat: true, want: { gold: 20 } }), '');
+});
+test('협상: 한 번, 주기, 끊을 때까지, 연장, 어기기', () => {
+  const G = pair('term'); for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 5000; } const deal = more => { assert.equal(command(G, 0, { t: 'offer', to: 1, ...more }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); }, paid = sec => { const u = G.S[1].gold, base = G.S[1].inc.gold; let sum = 0, last = u; for (let i = 0; i < sec * SEC; i++) { step(G); if (G.S[1].gold - last > 50) sum++; last = G.S[1].gold; } return sum; };
+  deal({ term: 0, give: { gold: 100, pg: 90, res: { wheat: 1 } } }); assert.equal(G.deals.length, 0); // 한 번에 끝나는 거래에는 주기가 없다
+  const g = G.S[1].gold; deal({ term: 120, per: 30, give: { pg: 90 } }); assert.equal(G.S[1].gold, g + 90); assert.equal(paid(130), 3); assert.equal(G.deals.length, 0); // 모두 네 번
+  deal({ term: -1, per: 60, give: { pg: 90 } }); assert.equal(paid(400), 6); const d = G.deals[0]; assert.ok(d); deal({ term: 600, per: 60, ext: d.id, give: { pg: 60 } }); assert.equal(G.deals.length, 1); assert.equal(G.deals[0].term, 600);
+  const r = G.S[1].rel[0]; assert.notEqual(command(G, 2, { t: 'quitdeal', id: G.deals[0].id }), ''); assert.equal(command(G, 0, { t: 'quitdeal', id: G.deals[0].id }), ''); assert.ok(G.S[1].rel[0] < r - 20); assert.equal(G.deals.length, 0);
+  deal({ term: -1, per: 30, give: { pg: 90 } }); G.S[0].gold = 0; G.S[0].inc.gold = 0; for (let i = 0; i < 31 * SEC && G.deals.length; i++) { G.S[0].gold = 0; step(G); } assert.equal(G.deals.length, 0); // 못 주면 깨진다
+  assert.notEqual(command(G, 0, { t: 'offer', to: 1, ext: 12345, give: { gold: 1 } }), '');
+});
+test('섬이 있는 맵: 큰 땅은 바다로 나뉘고 작은 섬이 여럿이며, 항해술로 닿는 섬이 있다', () => {
+  const need = { isles: 2, trio: 3, bigisle: 1, archipelago: 5 }; for (const type in need) for (const seed of ['i1', 'i2']) {
+    const m = generateMap({ seed, size: 'normal', type, players: 8 }), lab = new Int32Array(m.terrain.length).fill(-1), flood = ok => { lab.fill(-1); const g = []; for (let i = 0; i < lab.length; i++) { if (lab[i] >= 0 || !ok(i)) continue; const q = [i]; lab[i] = g.length; for (let k = 0; k < q.length; k++) for (const n of neighbors(m, q[k])) if (lab[n] < 0 && ok(n)) { lab[n] = g.length; q.push(n); } g.push(q); } return g; };
+    const land = flood(i => m.terrain[i] > 2), small = land.filter(g => g.length < 60); assert.ok(land.filter(g => g.length >= 60).length >= need[type], type + seed); assert.ok(small.length >= 8, type + seed + small.length); for (const g of small) assert.ok(g.some(t => m.resource[t]));
+    flood(i => m.terrain[i] !== 0); const main = new Set(m.starts.map(s => lab[s])); assert.ok(small.filter(g => main.has(lab[g[0]])).length >= 3, type + seed);
+  }
 });
 test('동맹, 보호국, 식민지, 독립', () => {
   const G = createGame(opt('ties')); G.S.forEach((s, i) => { grant(G, i, 5); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); const deal = (a, b, pact, more = {}) => { assert.equal(command(G, a, { t: 'offer', to: b, pact, ...more }), ''); assert.equal(command(G, b, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); };

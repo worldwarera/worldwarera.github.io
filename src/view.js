@@ -1,6 +1,8 @@
 // 3D 화면. 게임 상태를 읽기만 하고 바꾸지 않는다.
 import * as THREE from 'three';
-import { unitGeometry, flagAt } from './models.js';
+import { unitGeometry, flagAt } from './units.js';
+import { rigShader } from './rig.js';
+import { createEffects } from './effects.js';
 import { MODELS, cityGeometry } from './buildings.js';
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
@@ -30,8 +32,9 @@ export function createView(canvas) {
   let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
-  function fogged(material, { grid = false, water = false } = {}) {
+  function fogged(material, { grid = false, water = false, rig = null } = {}) {
     material.onBeforeCompile = sh => {
+      if (rig) rigShader(sh, rig);
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -61,7 +64,7 @@ export function createView(canvas) {
           gl_FragColor.rgb = mix(dim, gl_FragColor.rgb, visible);
           ${grid || water ? 'gl_FragColor.rgb = mix(uFogColor*(1.0+0.35*lineK), gl_FragColor.rgb, explored); gl_FragColor.a = mix(1.0, gl_FragColor.a, explored);' : 'if(explored<0.5) discard;'}`);
     };
-    material.customProgramCacheKey = () => 'fog' + grid + water;
+    material.customProgramCacheKey = () => 'fog' + grid + water + !!rig;
     disposables.push(material);
     return material;
   }
@@ -226,26 +229,38 @@ export function createView(canvas) {
   }
   const knows = c => reveal || G.known[me].has(c.id), sees = t => reveal || fogOf()[t] === 2, fogOf = () => reveal ?? G.fog[me];
   const unitGeom = (kind, owner) => { const k = kind + owner; let g = geoms.get(k); if (!g) geoms.set(k, g = unitGeometry(kind, G.nations[owner])); return g; };
-  function newUnitView(u, afloat) {
-    const kind = afloat ? 'boat' : u.kind, m = new THREE.Mesh(unitGeom(kind, u.owner), propMat), at = flagAt(kind); m.scale.setScalar(1.65); m.rotation.order = 'YXZ'; m.castShadow = true;
+  // 유닛마다 움직임 값이 다르므로 재질도 하나씩 갖는다. 다 쓴 재질은 다시 쓴다
+  let kits = [];
+  function takeKit() {
+    const k = kits.pop(); if (k) { k.anim.set(0, 0, 99, 0); k.fall.value = 0; return k; }
+    const anim = new THREE.Vector4(0, 0, 99, 0), fall = { value: 0 }, u = { uAnim: { value: anim }, uFall: fall, uClock: U.uTime }, depth = new THREE.MeshDepthMaterial(); depth.onBeforeCompile = sh => rigShader(sh, u); depth.customProgramCacheKey = () => 'rig'; disposables.push(depth);
+    return { mat: lambert({ vertexColors: true }, { rig: u }), depth, anim, fall };
+  }
+  function newUnitView(u, afloat, old) {
+    const kind = afloat ? 'boat' : u.kind, kit = takeKit(), m = new THREE.Mesh(unitGeom(kind, u.owner), kit.mat), at = flagAt(kind); m.customDepthMaterial = kit.depth; m.scale.setScalar(1.65); m.rotation.order = 'YXZ'; m.castShadow = true;
     const f = at ? makeFlag(u.owner, 0.24, at[1]) : null; if (f) { f.position.x = at[0]; f.position.z = at[2]; m.add(f); }
     const bar = new THREE.Group(); bar.add(new THREE.Mesh(barGeo, barMats[0]), new THREE.Mesh(barGeo, barMats[1])); bar.children[0].scale.set(0.5, 0.055, 1); bar.children[1].position.z = 0.002; bar.children.forEach((x, i) => { x.renderOrder = 6 + i; }); root.add(bar); root.add(m);
-    return { m, f, bar, kind, hp: u.hp };
+    if (old) m.rotation.y = old.m.rotation.y; return { m, f, bar, kit, kind, hp: u.hp, dist: old?.dist ?? 0, go: old?.go ?? 0, atk: old?.atk ?? 99, eng: 0, adv: 0, aim: old?.aim ?? null };
   }
-  function dropUnit(v) { root.remove(v.m, v.bar); if (v.f) flags.delete(v.f); }
+  function dropUnit(v) { root.remove(v.m, v.bar); if (v.f) flags.delete(v.f); kits.push(v.kit); }
 
-  // ---------- 전투 효과 ----------
-  const shots = [], puffGeo = new THREE.IcosahedronGeometry(0.1, 0), barGeo = new THREE.PlaneGeometry(1, 1);
-  const puffMats = ['#fff1c4', '#ffb347', '#8d8880'].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false }));
-  const barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false }));
-  function addShot([, from, to, kind]) {
-    if (shots.length > 60 || (!sees(from) && !sees(to))) return; const a = center(G.map, from), b = center(G.map, to), lift = 0.5, m = new THREE.Mesh(puffGeo, puffMats[kind === 5 ? 0 : kind === 0 || kind === 1 ? 0 : 1]); m.scale.setScalar(kind >= 2 ? 0.8 : 0.45);
-    shots.push({ m, t: 0, life: kind === 5 ? 0.8 : kind === 1 || kind === 2 ? 0.45 : 0.16, a: [a.x, groundY(from) + lift, a.z], b: [b.x, groundY(to) + 0.35, b.z], arc: kind === 5 ? 0.5 : kind === 1 ? 0.8 : kind === 2 ? 0.45 : 0.05, kind }); root.add(m);
+  // ---------- 전투 ----------
+  const barGeo = new THREE.PlaneGeometry(1, 1), barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false })), effects = createEffects();
+  let doomed = new Set(), corpses = [];
+  // 근접 부대는 적 쪽으로 다가가 맞붙는다(타일 가운데에서 나아가는 거리)
+  const REACH = kind => { const d = UNITS[kind]; return !d || d.range || d.dom ? 0 : ['musketeer', 'rifleman', 'infantry', 'mech'].includes(kind) ? 0.16 : ['tank', 'mbt'].includes(kind) ? 0.2 : ['pikeman', 'spearman'].includes(kind) ? 0.36 : 0.5; };
+  function onFx([, from, to, kind, id]) {
+    if (kind === 9) { doomed.add(id); return; } if (!sees(from) && !sees(to)) return;
+    const from_ = center(G.map, from); for (const o of G.units.filter(u => u.tile === to)) { const w = unitViews.get(o.id); if (w && w.atk > 2.5) { w.aim = from_; w.guard = 2.5; } } // 맞는 쪽도 돌아서 맞선다
+    const v = unitViews.get(id), b = center(G.map, to), land = isWater(G.map, to), y1 = Math.max(0, groundY(to)) + 0.3;
+    if (v) { const p = v.m.position; v.aim = { x: b.x, z: b.z }; v.atk = 0; effects.attack(root, v.kind, kind, { x: p.x, y: p.y, z: p.z }, { x: b.x, y: y1, z: b.z }, land); }
+    else { const a = center(G.map, from); effects.attack(root, G.cityAt?.has(from) || !id ? 'city' : 'far', kind, { x: a.x, y: groundY(from) + 0.75, z: a.z }, { x: b.x, y: y1, z: b.z }, land); }
   }
-  function moveShots(dt) {
-    for (let i = shots.length - 1; i >= 0; i--) {
-      const s = shots[i]; s.t += dt / s.life; if (s.t >= 1) { if (s.kind === 9 || s.kind === undefined) { root.remove(s.m); shots.splice(i, 1); continue; } s.t = 0; s.life = s.kind >= 2 ? 0.5 : 0.25; s.big = s.kind === 5 ? 1.9 : s.kind >= 2 ? 3.2 : 1.6; s.a = s.b; s.arc = s.kind >= 2 ? 0.25 : 0; s.kind = 9; s.m.material = puffMats[s.big > 2 ? 1 : 0]; }
-      const k = s.t; s.m.position.set(s.a[0] + (s.b[0] - s.a[0]) * k, s.a[1] + (s.b[1] - s.a[1]) * k + (s.kind === 9 ? s.arc * k : Math.sin(k * Math.PI) * s.arc), s.a[2] + (s.b[2] - s.a[2]) * k); if (s.kind === 9) { s.m.scale.setScalar(s.big * Math.sin(Math.min(1, k * 1.1 + 0.15) * Math.PI)); if (s.big > 2 && k > 0.5) s.m.material = puffMats[2]; }
+  function moveCorpses(dt) { // 쓰러진 부대는 잠깐 남았다가 가라앉는다
+    for (let i = corpses.length - 1; i >= 0; i--) {
+      const c = corpses[i], { m, kit } = c.v, was = c.t; c.t += dt; if (c.t < 0) continue; if (c.t > 2.6) { dropUnit(c.v); corpses.splice(i, 1); continue; }
+      if (c.sea) { m.rotation.z = Math.min(0.9, c.t * 0.5); m.rotation.x = Math.min(0.4, c.t * 0.25); m.position.y = c.y - c.t * c.t * 0.16; } else if (c.air) { m.rotation.x = 0.6; m.rotation.z += dt * 2; m.position.y = Math.max(-1.4, c.y - c.t * c.t * 1.8); } else { kit.fall.value = Math.min(1, c.t / 0.9); if (c.hull) { m.rotation.z = Math.min(0.16, c.t * 0.5); } if (c.t > 1.7) m.position.y = c.y - (c.t - 1.7) * 0.5; }
+      if (was <= 0 && (c.hull || c.sea || c.air)) effects.boom(root, m.position.x, m.position.y + 0.3 + (c.air ? 1.4 : 0), m.position.z, 1.3); kit.anim.z += dt; kit.anim.y = 0;
     }
   }
   function ring(color, inner, outer, opacity) {
@@ -256,7 +271,7 @@ export function createView(canvas) {
   // all: 모든 곳을 보여 준다(메뉴 배경)
   function load(game, player, all = false) {
     if (root) { scene.remove(root); root.traverse(o => o.geometry && !shared.has(o.geometry) && o.geometry.dispose()); for (const g of geoms.values()) g.dispose(); disposables.forEach(m => { m.map?.dispose(); m.dispose(); }); fogTex.dispose(); }
-    disposables = []; unitViews = new Map(); geoms = new Map(); cityViews = new Map(); borders = []; borderMats = {}; shots.length = 0; G = game; me = player; reveal = all ? new Uint8Array(G.owner.length).fill(2) : null; lastFx = G.tick; root = new THREE.Group(); scene.add(root);
+    disposables = []; unitViews = new Map(); geoms = new Map(); cityViews = new Map(); borders = []; borderMats = {}; kits = []; corpses = []; doomed = new Set(); effects.clear(); G = game; me = player; reveal = all ? new Uint8Array(G.owner.length).fill(2) : null; lastFx = G.tick; root = new THREE.Group(); scene.add(root);
     const { map } = G; fogNow = new Float32Array(map.w * map.h);
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
     U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true });
@@ -267,7 +282,7 @@ export function createView(canvas) {
     const home = center(map, G.map.starts[me]);
     Object.assign(cam, { x: home.x, z: home.z, tx: home.x, tz: home.z, dist: all ? 24 : 26, tdist: all ? 24 : 15, yaw: 0, tyaw: 0 });
   }
-  const shared = new Set([puffGeo, barGeo]);
+  const shared = new Set([barGeo, ...effects.geometries]);
 
   const v3 = new THREE.Vector3(), ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   const unitAt = id => unitViews.get(id)?.m.position;
@@ -301,25 +316,35 @@ export function createView(canvas) {
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
     if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
-    for (const f of G.fx) if (f[0] > lastFx) addShot(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); moveShots(dt);
+    for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0;
     for (const u of G.units) {
       alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
-      const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const r = v.m.rotation.y; dropUnit(v); v = newUnitView(u, afloat); v.m.rotation.y = r; unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
+      const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const old = v; dropUnit(v); v = newUnitView(u, afloat, old); unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
       const m = v.m; m.visible = seen; v.bar.visible = false; if (!seen) continue;
       const still = p.dir === null, n = still ? crowd.get(u.tile) ?? 0 : 0; if (still) crowd.set(u.tile, n + 1);
       const inCity = still && cityTiles.has(u.tile), a = inCity ? Math.PI / 2 + (n % 6) * Math.PI / 3 : n * 2.1 + 0.9, off = inCity ? 0.8 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
-      if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); const shake = v.hit ? Math.sin(v.hit * 70) * 0.05 : 0, x = p.x + Math.cos(a) * off + shake, z = p.z + Math.sin(a) * off, dom = UNITS[u.kind].dom; if (off && !dom && !afloat) p.y = Math.max(-0.1, surf(x, z));
+      if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); v.atk += dt; const shake = v.hit ? Math.sin(v.hit * 70) * 0.035 : 0, dom = UNITS[u.kind].dom, foot = !dom && !afloat, ease = r => 1 - Math.exp(-dt * r);
+      if (!still) v.aim = null; v.guard = Math.max(0, (v.guard ?? 0) - dt); const ready = still && v.aim && (v.atk < 3.2 || v.guard > 0), ax = v.aim ? v.aim.x - p.x : 0, az = v.aim ? v.aim.z - p.z : 0, al = Math.hypot(ax, az) || 1; v.eng += ((ready ? 1 : 0) - v.eng) * ease(9);
+      v.adv += ((ready && !inCity && foot && al < 2.2 ? REACH(u.kind) : 0) - v.adv) * ease(6); if (v.aim) { v.ux = ax / al; v.uz = az / al; }
+      let x = p.x + Math.cos(a) * off + shake + (v.ux ?? 0) * v.adv, z = p.z + Math.sin(a) * off + (v.uz ?? 0) * v.adv, d = p.dir, bank = 0; if ((off || v.adv > 0.01) && foot) p.y = Math.max(-0.1, surf(x, z));
+      if (ready) d = Math.atan2(ax, az) - (v.kind === 'frigate' || v.kind === 'galley' ? Math.PI / 2 : 0); // 옆에 대포가 달린 배는 옆구리를 보인다
+      if (dom === 'air' && v.aim && v.atk < 2.4) { const w = v.atk / 2.4 * Math.PI * 2, far = al * 0.55, sx = az / al, sz = -ax / al, f = far * (1 - Math.cos(w)), g = Math.sin(w) * far * 0.6, df = Math.sin(w), dg = Math.cos(w) * 0.6; x += ax / al * f + sx * g; z += az / al * f + sz * g; d = Math.atan2(ax / al * df + sx * dg, az / al * df + sz * dg); bank = 0.45; } // 폭격기는 한 바퀴 돌아온다
       const size = inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size);
-      let lx = 0, lz = 0; if (!dom && !afloat) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } // 비탈에서는 땅을 따라 기운다
-      const ek = Math.min(1, dt * 12), lim = v => THREE.MathUtils.clamp(v, -0.4, 0.4); foot = UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * foot - m.rotation.x) * ek; m.rotation.z += (lim(lz) * foot - m.rotation.z) * ek;
-      m.position.set(x, p.y + (still || UNITS[u.kind].dom || afloat ? 0 : Math.abs(Math.sin(U.uTime.value * 9)) * 0.05), z); if (UNITS[u.kind].dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
-      let d = p.dir; if (still && u.last !== undefined && v.face !== undefined) d = v.face; if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * Math.min(1, dt * 10); }
+      let lx = 0, lz = 0; const roll = dom === 'sea' || afloat ? 1 : 0; if (foot) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } else if (roll) { lx = Math.sin(U.uTime.value * 1.3 + u.id) * 0.035; lz = Math.sin(U.uTime.value * 1.7 + u.id * 2) * 0.05; } else lz = -bank; // 비탈에서는 땅을 따라 기울고, 물 위에서는 흔들린다
+      const lim = v => THREE.MathUtils.clamp(v, -0.5, 0.5), stiff = foot && UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * stiff - m.rotation.x) * ease(12); m.rotation.z += (lim(lz) * stiff - m.rotation.z) * ease(dom === 'air' ? 4 : 12);
+      const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; v.kit.anim.set(v.dist, v.go, v.atk, v.eng);
+      m.position.set(x, p.y, z); if (dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
+      if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * ease(dom === 'sea' ? 5 : 11); }
       if (u.hp < 99 || sel.has(u.id)) { v.bar.visible = true; const h = Math.max(0.02, u.hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); v.bar.position.set(x, m.position.y + (UNITS[u.kind].dom === 'air' ? 1.95 : 0.82), z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(Math.max(1, cam.dist / 16)); }
       if (sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(x, p.y + 0.06, z); r.scale.setScalar(0.6 + Math.sin(U.uTime.value * 4) * 0.02); }
     }
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
-    for (const [id, v] of unitViews) if (!alive.has(id)) { dropUnit(v); unitViews.delete(id); }
+    for (const [id, v] of unitViews) if (!alive.has(id)) {
+      unitViews.delete(id); if (!doomed.has(id) || !v.m.visible || corpses.length > 40) { dropUnit(v); continue; }
+      const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });
+    }
+    doomed.clear();
     for (const f of flags) f.rotation.y = cam.yaw - f.parent.rotation.y;
     const su = selected.length ? G.units.find(u => u.id === selected[0]) : null; pathLine.visible = !!su && su.path.length > 0;
     if (pathLine.visible) { pathLine.geometry.dispose(); pathLine.geometry = new THREE.BufferGeometry().setFromPoints(su.path.map(t => { const c = center(G.map, t); return new THREE.Vector3(c.x, (fog[t] ? groundY(t) : 0) + 0.1, c.z); })); }

@@ -11,7 +11,7 @@ import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKe
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
 import { esc, icon, topHtml, techHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
-import { diplomacyHtml, religionHtml, newDeal, counterDeal, editDeal } from './envoy.js';
+import { diplomacyHtml, religionHtml, newDeal, counterDeal, extendDeal, editDeal } from './envoy.js';
 
 const $ = id => document.getElementById(id), view = createView($('scene'));
 const store = (k, v) => { try { if (v === undefined) return localStorage[k] ?? ''; localStorage[k] = v; } catch { /* 저장소를 못 쓰면 기억하지 않는다 */ } return ''; };
@@ -35,7 +35,7 @@ function demoFrame(dt) {
 // ---------- 메뉴 ----------
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
 const fill = (id, list, pick) => { for (const [k, v] of list) $(id).add(new Option(v, k, k === pick, k === pick)); };
-fill('size', Object.entries(SIZES).map(([k, v]) => [k, `${v.name} (${v.w}×${v.h})`]), 'large'); fill('type', Object.entries(TYPES), 'pangaea'); fill('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v[0]]), 'normal');
+fill('size', Object.entries(SIZES).map(([k, v]) => [k, `${v.name} (${v.w}×${v.h})`]), 'large'); fill('type', Object.entries(TYPES), 'isles'); fill('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v[0]]), 'normal');
 fill('players', Array.from({ length: MAX_NATIONS - MIN_NATIONS + 1 }, (_, i) => [String(i + MIN_NATIONS), i + MIN_NATIONS + '개국']), '12');
 $('name').value = store('wweName'); $('roomName').value = store('wweRoom');
 const FIELDS = ['size', 'type', 'speed', 'players', 'seed'], options = () => ({ seed: $('seed').value.trim().toUpperCase() || newSeed(), size: $('size').value, type: $('type').value, speed: $('speed').value, players: +$('players').value });
@@ -147,8 +147,9 @@ let bannerT; function banner(big, small) { $('banner').innerHTML = `<h1>${esc(bi
 let armT; function press(b) {
   const d = b.dataset; if (d.arm && armed !== d.arm) { armed = d.arm; clearTimeout(armT); armT = setTimeout(() => { armed = ''; paintAt = 0; }, 3000); paintAt = 0; return; } armed = '';
   if (d.do) { const c = JSON.parse(d.do); if (c.t === 'missionary') { const at = G.cities.find(x => x.id === c.city)?.tile; monk = Math.max(0, ...G.units.map(u => u.id)); setPanel(''); city = 0; if (at !== undefined) look(at); } act(c); return; } const [a, v] = (d.ui ?? '').split(':');
-  if (a === 'deal' || a === 'threat' || a === 'counter') { if (panel !== 'dip') setPanel('dip'); const x = a === 'counter' && G.offers.find(x => x.id === +v); deal = a === 'counter' ? x ? counterDeal(x) : null : newDeal(G, me, +v, a === 'threat'); $('panelBody').scrollTop = 0; }
-  else if (a === 'dl' && deal) { const [, ...q] = d.ui.split(':'); if (q[0] === 'back') deal = null; else if (q[0] === 'send') { const { to, ...x } = deal; act({ t: 'offer', to, ...x }); deal = null; } else editDeal(G, me, deal, q[0] === 'pact' ? q : ['side', ...q]); }
+  if (a === 'extend') { const x = G.deals.find(x => x.id === +v); if (x) { deal = extendDeal(x, me); $('panelBody').scrollTop = 0; } }
+  else if (a === 'deal' || a === 'threat' || a === 'counter') { if (panel !== 'dip') setPanel('dip'); const x = a === 'counter' && G.offers.find(x => x.id === +v); deal = a === 'counter' ? x ? counterDeal(x) : null : newDeal(G, me, +v, a === 'threat'); $('panelBody').scrollTop = 0; }
+  else if (a === 'dl' && deal) { const [, ...q] = d.ui.split(':'); if (q[0] === 'back') deal = null; else if (q[0] === 'send') { const { to, ...x } = deal; act({ t: 'offer', to, ...x }); deal = null; } else editDeal(G, me, deal, ['pact', 'term', 'per'].includes(q[0]) ? q : ['side', ...q]); }
   else if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { city = +v; sel = []; lookCity(G.cities.find(c => c.id === city).tile); } else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
   else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
   else if (a === 'army') pickArmy(); else if (a === 'idle') nextIdle(); else if (a === 'home') goHome(); else if (a === 'box') boxMode = !boxMode; else if (a === 'drop') { sel = []; mouse = null; } else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => note('전체 화면을 쓸 수 없습니다', true)); }

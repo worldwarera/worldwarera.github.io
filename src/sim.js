@@ -12,7 +12,7 @@ export const CITY_GAP = 4, MIN_NATIONS = 8, MAX_NATIONS = 16, MAX_QUEUE = 6, RAT
 
 export function cleanOpts(o) {
   const pick = (t, k, d) => Object.hasOwn(t, k) ? k : d;
-  return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'pangaea'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)) };
+  return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'isles'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)) };
 }
 export function createGame(opts) {
   const map = generateMap(opts), nations = makeNations(makeRng(hashSeed(opts.seed + '/nations')), opts.players), N = nations.length;
@@ -108,8 +108,8 @@ function economy(G, p) { // 1초에 한 번
   }
   for (const o of s.trade) { const v = 2 + Math.min(s.era, G.S[o].era) * 1.6; gold += v; sci += v * 0.5; }
   const flock = tithe(G, p); gold += flock * 1.2; cul += flock * 0.8;
-  cul /= 1 + 0.07 * Math.max(0, cs.length - 6); gold -= upkeep(G, p); const share = tribute(s), due = Math.max(0, gold * k) * share, dueSci = s.tie === 'colony' ? sci * k * share * 0.6 : 0, extra = s.trib + s.gpm / 60 - due, extraSci = s.tribSci - dueSci; if (s.lord >= 0) { G.S[s.lord].trib += due; G.S[s.lord].tribSci += dueSci; } s.trib = s.tribSci = 0; s.sci += extraSci; s.gold += extra; // 속한 국가는 번 것의 일부를 바친다
-  s.inc = { gold: gold * k + extra, sci: sci * k + extraSci, cul: cul * k, faith: faith * k }; s.faith += faith * k; s.gold += gold * k; s.cul += cul * k;
+  cul /= 1 + 0.07 * Math.max(0, cs.length - 6); gold -= upkeep(G, p); const share = tribute(s), due = Math.max(0, gold * k) * share, dueSci = s.tie === 'colony' ? sci * k * share * 0.6 : 0, extra = s.trib - due, extraSci = s.tribSci - dueSci; if (s.lord >= 0) { G.S[s.lord].trib += due; G.S[s.lord].tribSci += dueSci; } s.trib = s.tribSci = 0; s.sci += extraSci; s.gold += extra; // 속한 국가는 번 것의 일부를 바친다
+  s.inc = { gold: gold * k + extra + s.gpm / 60, sci: sci * k + extraSci, cul: cul * k, faith: faith * k }; s.faith += faith * k; s.gold += gold * k; s.cul += cul * k;
   if (s.gold < 0) { s.gold = 0; const u = G.units.filter(x => x.owner === p && UNITS[x.kind].str).sort((a, b) => UNITS[a.kind].str - UNITS[b.kind].str)[0]; if (u && gold < 0 && G.tick % (15 * SEC) < SEC) { kill(G, u); say(G, p, `금이 모자라 ${UNITS[u.kind].name} 부대가 흩어졌습니다`); } }
   s.sci = Math.min(s.sci + sci * k, s.research ? Infinity : 200 + s.era * 120);
   if (s.research && s.sci >= techCost(G, p, s.research)) { s.sci -= techCost(G, p, s.research); learn(G, p, s.research); }
@@ -203,7 +203,7 @@ export function command(G, p, cmd) {
     case 'research': { const why = techProblem(G, p, cmd.tech); if (why) return why; s.research = cmd.tech; return ''; }
     case 'gov': { if (!Object.hasOwn(GOVS, cmd.id)) return '없는 제도입니다'; if (s.gov === cmd.id) return '이미 이 제도입니다'; if (s.chaos > 0) return '정치 혼란이 끝난 뒤에 바꿀 수 있습니다'; const why = polProblem(G, p, GOVS[cmd.id]); if (why) return why; s.gov = cmd.id; s.chaos = CHAOS; remod(G, p); G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: ${GOVS[cmd.id].name} 채택`); }); return ''; }
     case 'policy': { if (!Object.hasOwn(POLICIES, cmd.id)) return '없는 정책입니다'; const d = POLICIES[cmd.id]; if (s.pol[d.kind] === cmd.id) return '이미 시행 중입니다'; const why = polProblem(G, p, d); if (why) return why; const g = 15 + s.era * 25; if (s.gold < g) return `정책을 바꾸려면 금 ${g}이 필요합니다`; s.gold -= g; s.pol[d.kind] = cmd.id; remod(G, p); return ''; }
-    case 'offer': case 'answer': case 'trade': case 'peace': case 'war': case 'breakally': case 'release': case 'colonize': case 'ease': case 'independ': case 'restore': return diplomacyCommand(G, p, cmd, other);
+    case 'offer': case 'answer': case 'quitdeal': case 'trade': case 'peace': case 'war': case 'breakally': case 'release': case 'colonize': case 'ease': case 'independ': case 'restore': return diplomacyCommand(G, p, cmd, other);
     case 'vote': { if (!G.vote) return '투표 중이 아닙니다'; if (!Number.isInteger(cmd.to) || !G.S[cmd.to]?.alive) return '투표할 수 없습니다'; s.vote = cmd.to; return ''; }
     case 'upgrade': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; const why = upgradeProblem(G, u); if (why) return why; s.gold -= upgradeCost(u); u.kind = UNITS[u.kind].up; return ''; }
     case 'religion': case 'reform': case 'missionary': case 'feast': return religionCommand(G, p, cmd);
@@ -225,21 +225,22 @@ export function defense(G, u) {
   const d = UNITS[u.kind], { map } = G; let v = (d.str || 2) * (d.range ? 0.65 : 1) * fx(G, u.owner, 'atk'); if (!d.dom && isWater(map, u.tile)) return v * 0.45;
   if (!d.dom) v *= 1 + (map.relief[u.tile] === 1 ? 0.25 : 0) + (map.feature[u.tile] ? 0.2 : 0) + (!u.path.length ? 0.1 : 0); return v;
 }
+const fell = (G, u) => { G.fx.push([G.tick, u.tile, u.tile, 9, u.id]); kill(G, u); }; // 싸우다 쓰러짐: 화면에서 쓰러지는 모습을 보여 준다
 const hurt = (G, a, d) => Math.min(60, Math.max(2, 11 * Math.pow(a / d, 1.3))) * G.rng.range(0.88, 1.12);
 function strike(G, u, foe) {
   const d = UNITS[u.kind], str = d.str * fx(G, u.owner, 'atk') * (0.55 + 0.45 * u.hp / 100) * (!d.dom && isWater(G.map, u.tile) ? 0.4 : 1); u.last = G.tick; foe.last = G.tick; u.cd = 2 * SEC;
-  G.fx.push([G.tick, u.tile, foe.tile, d.range ? (d.tech && TECH[d.tech].era >= 4 ? 2 : 1) : TECH[d.tech]?.era >= 4 ? 3 : 0]);
+  G.fx.push([G.tick, u.tile, foe.tile, d.range ? (d.tech && TECH[d.tech].era >= 4 ? 2 : 1) : TECH[d.tech]?.era >= 4 ? 3 : 0, u.id]);
   if (foe.pop !== undefined) { // 도시
     foe.hp -= hurt(G, str * (d.siege ?? (d.range ? 0.6 : 0.8)), cityStr(G, foe)); if (foe.hp > 0) return; foe.hp = 1; if (!d.range && !d.dom) capture(G, u, foe);
   } else {
-    foe.hp -= hurt(G, str, defense(G, foe)); if (foe.hp <= 0) { kill(G, foe); say(G, foe.owner, `${UNITS[foe.kind].name} 부대를 잃었습니다`); }
-    if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).slice()) if (o !== foe && atWar(G, u.owner, o.owner)) { o.hp -= hurt(G, str * 0.5, defense(G, o)); if (o.hp <= 0) kill(G, o); }
+    foe.hp -= hurt(G, str, defense(G, foe)); if (foe.hp <= 0) { fell(G, foe); say(G, foe.owner, `${UNITS[foe.kind].name} 부대를 잃었습니다`); }
+    if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).slice()) if (o !== foe && atWar(G, u.owner, o.owner)) { o.hp -= hurt(G, str * 0.5, defense(G, o)); if (o.hp <= 0) fell(G, o); }
   }
 }
 function hand(G, c, p) { const from = c.owner; for (const t of c.territory) if (G.owner[t] === from) G.owner[t] = p; c.owner = p; c.queue = []; c.progress = 0; }
 export function transferCity(G, c, p) { for (const o of (G.at.get(c.tile) ?? []).slice()) if (o.owner !== p) { const t = G.cities.find(x => x.owner === o.owner && x !== c)?.tile; if (t === undefined) kill(G, o); else { o.tile = t; o.path = []; o.progress = 0; } } hand(G, c, p); spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => updateFog(G, i)); }
 function capture(G, u, c) {
-  const from = c.owner, p = u.owner; for (const o of (G.at.get(c.tile) ?? []).slice()) if (o.owner !== p) kill(G, o);
+  const from = c.owner, p = u.owner; for (const o of (G.at.get(c.tile) ?? []).slice()) if (o.owner !== p) fell(G, o);
   hand(G, c, p); c.pop = Math.max(1, Math.ceil(c.pop / 2)); c.queue = []; c.progress = 0; c.food = 0; c.hp = Math.round(cityMax(c) * 0.35); c.last = G.tick; c.b = c.b.filter(b => b !== 'walls' && b !== 'bunker'); 
   u.tile = c.tile; u.path = []; u.progress = 0; spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => { updateFog(G, i); }); sayAll(G, `${G.nations[p].name}, ${G.nations[from].name}의 ${c.name} 점령`);
   if (!citiesOf(G, from).length) fall(G, from, p);
@@ -262,7 +263,7 @@ function fight(G) {
   }
   for (const c of G.cities) {
     if (c.cd > 0) { c.cd--; continue; } if (!G.S[c.owner].war.size) continue;
-    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && atWar(G, c.owner, x.owner)); if (!o) continue; c.cd = 2.5 * SEC; o.last = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)); if (o.hp <= 0) { kill(G, o); say(G, o.owner, `${UNITS[o.kind].name} 부대를 잃었습니다`); } break; }
+    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && atWar(G, c.owner, x.owner)); if (!o) continue; c.cd = 2.5 * SEC; o.last = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)); if (o.hp <= 0) { fell(G, o); say(G, o.owner, `${UNITS[o.kind].name} 부대를 잃었습니다`); } break; }
   }
 }
 

@@ -1,6 +1,6 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
 import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, buyCost, coastal, hasResource, has, popCap, tradeSlots, SEC } from './sim.js';
-import { judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal } from './diplomacy.js';
+import { judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, unlocks } from './data.js';
 import { tileYield, RESOURCES, isWater } from './mapgen.js';
@@ -46,7 +46,7 @@ function think(G, p, m) {
   if (war) front = pickFront(G, p, cities, army, m); else { m.front = null; m.go = false; }
   const guards = new Map(); for (const u of army) if (u.guard !== undefined) { if (cities.some(c => c.id === u.guard) && !guards.has(u.guard)) guards.set(u.guard, u); else u.guard = undefined; }
   for (const c of cities) if (!guards.has(c.id)) { const u = army.filter(x => x.guard === undefined && !UNITS[x.kind].dom).sort((a, b) => distance(map, a.tile, c.tile) - distance(map, b.tile, c.tile))[0]; if (u) { u.guard = c.id; guards.set(c.id, u); } }
-  const field = army.filter(u => u.guard === undefined);
+  const field = army.filter(u => u.guard === undefined && UNITS[u.kind].dom !== 'sea');
   if (front) { // 모였다가 함께 나아간다
     const rally = cities.map(c => [distance(map, c.tile, front.tile), c.tile]).sort((a, b) => a[0] - b[0])[0][1], near = field.filter(u => distance(map, u.tile, rally) <= 4 || distance(map, u.tile, front.tile) <= 4).length;
     if (!m.go && near >= Math.max(3, Math.min(9, field.length * 0.6))) m.go = true; if (m.go && field.length < 2) m.go = false; m.rally = rally;
@@ -55,6 +55,7 @@ function think(G, p, m) {
   for (const u of units) {
     if (u.kind === 'settler') { settle(G, p, m, u, cities, claimed, do_); continue; }
     if (u.kind === 'missionary') continue;
+    if (UNITS[u.kind].dom === 'sea') { if (paths < 14 && patrol(G, p, u, front, foes, cities, do_)) paths++; continue; }
     if (u.kind === 'scout') { if (!u.path.length && paths++ < 6) { const to = frontier(G, p, u); if (to >= 0) do_({ t: 'move', unit: u.id, to }); else if (s.era >= 3) do_({ t: 'disband', unit: u.id }); } continue; }
     const home = u.guard !== undefined && cities.find(c => c.id === u.guard), foe = threat.filter(f => distance(map, f.tile, u.tile) <= (home ? 2 : 8)).sort((a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile))[0];
     if (foe && distance(map, foe.tile, u.tile) > (UNITS[u.kind].range ?? 1) && (!home || G.at.get(home.tile)?.length > 1) && paths++ < 12) { if (u.goal !== foe.tile || !u.path.length) do_({ t: 'move', unit: u.id, to: foe.tile }); continue; }
@@ -90,6 +91,7 @@ function produce(G, p, m, units, army, cities, do_) {
     if (!pick) {
       const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 5 : 0.8) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0)) * big / b.cost]; });
       if (have < want && rich) opts.push([bestUnit(G, c, st), 0.045 * st.army * (war ? 3 : 1) * (1 - have / want * 0.6)]);
+      const ship = coastal(G, c) && ['battleship', 'frigate', 'galley'].find(k => can('u:' + k)); if (ship && rich) { const ships = army.filter(u => UNITS[u.kind].dom === 'sea').length + cities.reduce((a, x) => a + x.queue.filter(q => UNITS[q.slice(2)]?.dom === 'sea').length, 0), goal = cities.filter(x => coastal(G, x)).length * (G.opts.type === 'pangaea' ? 0.15 : 0.35) * (0.7 + st.army * 0.3) * (war ? 1.5 : 1); if (ships < goal) opts.push(['u:' + ship, 0.05 * (1 - ships / goal * 0.6) * (war ? 2 : 1)]); }
       opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0]; else if (rich && have < want * 1.3) pick = bestUnit(G, c, st);
     }
     if (pick) do_({ t: 'build', city: c.id, item: pick });
@@ -106,6 +108,7 @@ function diplomacy(G, p, m, do_) {
     const v = offerProblem(G, x.from, p, x) ? -1e9 : judge(G, p, x); if (v >= 0) { do_({ t: 'answer', id: x.id, yes: true }); continue; }
     const c = v > -1e8 && counterOf(G, p, x, v); if (!c || sendOffer(G, p, x.from, { ...c, re: x.id }, x.turn + 1)) do_({ t: 'answer', id: x.id });
   }
+  if (every(G, m, 'deals', 20)) for (const d of G.deals.slice()) if ((d.a === p || d.b === p) && d.term < 0) { const o = d.a === p ? d.b : d.a; if (s.rel[o] < -30 || dealValue(G, p, d) < -90 * e) do_({ t: 'quitdeal', id: d.id }); } // 끝이 없는 거래는 손해가 되면 끊는다
   if (G.vote && s.vote === null && G.tick > G.vote.end - 25 * SEC) { // 종주국이나 정말 가까운 나라가 있으면 그 나라를, 아니면 자기를 뽑는다
     const best = met.map(o => [s.rel[o] + (s.ally.has(o) ? 10 : 0), o]).sort((a, b) => b[0] - a[0])[0]; do_({ t: 'vote', to: s.lord >= 0 ? s.lord : best && best[0] > 72 ? best[1] : p }); }
   if (!every(G, m, 'diplomacy', 12)) return; const asked = m.asked ??= {}, free = met.filter(o => (asked[o] ?? 0) < G.tick && !G.offers.some(x => x.from === p && x.to === o || x.from === o && x.to === p) && G.offers.filter(x => x.to === o).length < 2);
@@ -118,13 +121,14 @@ function diplomacy(G, p, m, do_) {
     if (mine > him * 2.4 && has(G, p, 'kingship') && G.S[o].lord < 0 && s.lord < 0 && t > 140) { ask(o, { pact: ['peace', has(G, p, 'navigation') && mine > him * 5 ? 'colony' : 'protect'] }, 60); break; }
     if (mine < him * 0.75 || t > 280) { ask(o, { pact: ['peace'], give: { gold: mine < him * 0.6 ? Math.floor(wealth * 0.4) : 0 } }, 60); break; }
   }
+  const terms = o => s.rel[o] > 45 && G.rng.next() < 0.3 ? { term: -1, per: 60 } : s.rel[o] > 25 ? { term: 600, per: 60 } : s.rel[o] > 0 ? { term: 300, per: 60 } : { term: 120, per: 30 }; // 믿는 사이일수록 길게 맺는다
   const calm = free.filter(o => !s.war.has(o)); if (calm.length) {
     const o = calm.slice().sort((a, b) => s.rel[b] - s.rel[a] + (G.rng.next() - 0.5) * 60)[0], O = G.S[o], my = spareAll(G, p), his = spareAll(G, o), got = countRes(G, p), theirs = countRes(G, o);
     const strategic = k => Object.values(UNITS).some(u => u.res === k && has(G, p, u.tech)), need = Object.keys(his).filter(k => !got[k] && !(s.imp[k] > 0)).sort((a, b) => strategic(b) - strategic(a)), extra = Object.keys(my).filter(k => my[k] > 1 && !theirs[k] && !(O.imp[k] > 0));
     if (has(G, p, 'kingship') && s.rel[o] > 52 && s.ally.size < 2 && O.ally.size < 3 && O.lord < 0 && s.lord < 0 && !s.ally.has(o) && G.rng.next() < 0.3 * st.rel + 0.08) ask(o, { pact: ['ally'] }, 200);
     else if (!s.trade.has(o) && s.trade.size < tradeSlots(G, p) && O.trade.size < tradeSlots(G, o) && has(G, p, 'writing') && s.rel[o] > 0 && G.rng.next() < 0.25 + st.rel * 0.25) ask(o, { pact: ['route'] });
-    else if (has(G, p, 'writing') && need.length && G.rng.next() < 0.5) { const k = need[0], n = Math.min(his[k], strategic(k) ? 1 : 2), d = { want: { res: { [k]: n } }, give: { res: extra[0] ? { [extra[0]]: 1 } : {}, gold: 0 } }, v = judge(G, o, { ...cleanDeal(d), from: p, to: o }), pay = Math.ceil(Math.max(0, -v) * 1.1 / 5) * 5; if (pay < wealth * 0.5) { d.give.gold = pay; ask(o, d, 150); } }
-    else if (has(G, p, 'writing') && extra.length && O.gold > 60 * e && G.rng.next() < 0.5) { const k = extra[0], n = Math.min(3, my[k] - 1); ask(o, { give: { res: { [k]: n } }, want: { gold: Math.min(Math.floor(O.gold * 0.5), Math.round(resInfo(k).yield.reduce((a, b) => a + b) * 20 * (0.6 + e * 0.4) * n / 5) * 5) } }, 150); }
+    else if (has(G, p, 'writing') && need.length && G.rng.next() < 0.5) { const k = need[0], n = Math.min(his[k], strategic(k) ? 1 : 2), d = { ...terms(o), want: { res: { [k]: n } }, give: { res: extra[0] ? { [extra[0]]: 1 } : {}, gold: 0 } }, v = judge(G, o, { ...cleanDeal(d), from: p, to: o }), pay = Math.ceil(Math.max(0, -v) * 1.1 / 5) * 5; if (pay < wealth * 0.5) { d.give.gold = pay; ask(o, d, 150); } }
+    else if (has(G, p, 'writing') && extra.length && O.gold > 60 * e && G.rng.next() < 0.5) { const k = extra[0], n = Math.min(3, my[k] - 1); const t = terms(o), price = resInfo(k).yield.reduce((a, b) => a + b) * 20 * (0.6 + e * 0.4) * n * (t.term < 0 ? 1.6 : t.term / 300), slow = has(G, p, 'currency') && G.rng.next() < 0.6, each = Math.max(5, Math.round(price / payments(t) / 5) * 5); ask(o, { ...t, give: { res: { [k]: n } }, want: slow ? { pg: Math.min(each, Math.floor(O.gold * 0.5)) } : { gold: Math.min(Math.floor(O.gold * 0.5), Math.round(price / 5) * 5) } }, 150); }
     const prey = calm.filter(o => s.lord < 0 && !s.ally.has(o) && G.S[o].lord < 0 && mine > power(G, o) * 1.9 && s.rel[o] < 30 && G.tick * G.speed > 420 * SEC); if (prey.length && G.rng.next() < st.aggr * 0.12) { const o = G.rng.pick(prey), big = mine > power(G, o) * 3.2 && has(G, p, 'kingship'); ask(o, big ? { threat: true, pact: ['protect'] } : { threat: true, want: { gold: Math.max(20, Math.floor(G.S[o].gold * 0.35 / 5) * 5) } }, 240); }
   }
   // 전쟁은 초반 6분이 지나고, 힘이 앞서고, 사이가 나쁜 이웃이 있을 때만 고민한다. 협박을 무시한 나라는 더 쉽게 노린다
@@ -141,6 +145,12 @@ function pickFront(G, p, cities, army, m) {
   const land = new Set(reachable(G, p, cities[0].tile)); const list = G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id)).map(c => [Math.min(...cities.map(x => distance(G.map, x.tile, c.tile))) + (neighbors(G.map, c.tile).some(t => land.has(t)) ? 0 : 30) + (c.b.includes('walls') ? 2 : 0), c]).filter(x => x[0] < 30 || has(G, p, 'sailing')).sort((a, b) => a[0] - b[0]);
   m.front = list[0]?.[1].id ?? null; return list[0]?.[1] ?? null;
 }
+function patrol(G, p, u, front, foes, cities, do_) { // 배: 보이는 적 배를 쫓고, 전쟁 중이면 바닷가 적 도시를 포격하고, 평소에는 우리 바다를 돈다
+  const { map } = G, r = UNITS[u.kind].range, sea = (tile, near) => within(map, tile, near).filter(t => isWater(map, t) && G.fog[p][t] && canEnter(G, p, u.kind, t)), close = (a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile);
+  const foe = foes.filter(f => isWater(map, f.tile) && distance(map, f.tile, u.tile) <= 9).sort(close)[0], town = !foe && G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id) && sea(c.tile, r).length).sort((a, b) => (b.id === front?.id) - (a.id === front?.id) || close(a, b))[0], goal = u.hp < 35 ? null : foe ?? town;
+  if (goal) { if (distance(map, goal.tile, u.tile) <= r) return false; const spots = sea(goal.tile, r); if (!spots.length || (u.path.length && spots.includes(u.goal))) return false; return do_({ t: 'move', unit: u.id, to: spots.sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0] }); }
+  if (u.path.length || G.rng.next() > 0.05) return false; const ports = cities.filter(c => coastal(G, c)); if (!ports.length) return false; const spots = sea(G.rng.pick(ports).tile, 4); return spots.length > 0 && do_({ t: 'move', unit: u.id, to: G.rng.pick(spots) });
+}
 function settle(G, p, m, u, cities, claimed, do_) {
   if (u.progress > 0) return; const { map } = G;
   if (u.site === u.tile && do_({ t: 'found', unit: u.id })) return;
@@ -152,7 +162,7 @@ function settle(G, p, m, u, cities, claimed, do_) {
 function findSites(G, p, cities) {
   const { map } = G, fog = G.fog[p], out = [];
   for (const id of reachable(G, p, cities[0].tile)) {
-    if (isWater(map, id) || foundProblem(G, p, id)) continue; const home = Math.min(...cities.map(c => distance(map, c.tile, id))); if (home > 10) continue;
+    if (isWater(map, id) || foundProblem(G, p, id)) continue; const home = Math.min(...cities.map(c => distance(map, c.tile, id))); if (home > (has(G, p, 'sailing') ? 15 : 10)) continue;
     let score = -home * 0.6; for (const t of within(map, id, 2)) { if (!fog[t] || G.owner[t] >= 0) continue; const y = tileYield(map, t, 0), r = RESOURCES[map.resource[t]]; score += (y[0] + y[1] * 1.3 + y[2] * 0.6 + (r && r.era === 0 ? 1 : 0)) * 0.45; }
     if (score > 4) out.push({ id, score });
   }

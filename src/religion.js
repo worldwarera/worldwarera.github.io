@@ -47,7 +47,7 @@ export function missions(G) { // 1초에 한 번
     if (u.kind !== 'missionary' || !u.mission) continue; const c = G.cities.find(x => x.id === u.mission); if (!c || atWar(G, u.owner, c.owner)) { u.mission = 0; continue; }
     if (u.path.length) continue; if (distance(G.map, u.tile, c.tile) > 1) { u.mission = 0; continue; }
     u.wait = (u.wait ?? 0) + 1; if (u.wait < 3) continue; u.wait = 0; const s = G.S[c.owner], guard = c.owner !== u.owner && s.pol.soc === 'statefaith' && s.r >= 0 && s.r !== u.r ? 0.6 : 1;
-    convert(c, u.r, 30 * guard * (1 + (G.S[u.owner].fx.spread ?? 0))); u.n--; G.fx.push([G.tick, u.tile, c.tile, 5]); const old = c.r; settleCity(G, c);
+    convert(c, u.r, 30 * guard * (1 + (G.S[u.owner].fx.spread ?? 0))); u.n--; G.fx.push([G.tick, u.tile, c.tile, 5, u.id]); const old = c.r; settleCity(G, c);
     if (c.owner !== u.owner) { G.S[u.owner].met.add(c.owner); say(G, u.owner, `${c.name}에 전도했습니다. 신자 ${Math.round(c.f[u.r])}%`); if (old !== c.r) say(G, c.owner, `${G.nations[u.owner].name}의 선교사가 ${c.name}의 믿음을 바꿨습니다`); }
     if (u.n <= 0) kill(G, u); else if (c.f[u.r] >= 90) u.mission = 0;
   }

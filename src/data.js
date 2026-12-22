@@ -26,6 +26,7 @@ export const UNITS = {
   horseman: { name: '기병', str: 15, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
   swordsman: { name: '검병', str: 21, speed: 0.8, sight: 2, cost: 42, tech: 'ironwork', res: 'iron', up: 'musketeer' },
   catapult: { name: '투석기', str: 14, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
+  galley: { name: '갤리선', str: 19, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
   pikeman: { name: '장창병', str: 28, speed: 0.8, sight: 2, cost: 56, tech: 'feudalism', up: 'musketeer' },
   crossbow: { name: '석궁병', str: 24, range: 2, speed: 0.8, sight: 2, cost: 58, tech: 'machinery', up: 'musketeer' },
   knight: { name: '기사', str: 36, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
