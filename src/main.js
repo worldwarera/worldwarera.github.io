@@ -339,8 +339,9 @@ addEventListener('pagehide', () => room?.close()); // 창을 닫으면 친구들
 
 // ---------- 진행 ----------
 // 규칙 계산은 화면 그리기와 따로 돈다. 방장이 다른 탭을 봐도 게임이 멈추지 않게 워커 시계를 쓴다.
+const fighting = () => running && !!G && !G.over && G.S[me].alive && [...G.S[me].war].some(o => G.S[o].alive); // 내가 전쟁 중일 때만 전쟁 음악이 나온다
 function simTick() {
-  const now = performance.now(), dt = Math.min(1, (now - simLast) / 1000); simLast = now;
+  const now = performance.now(), dt = Math.min(1, (now - simLast) / 1000); simLast = now; sound.music(fighting());
   if (mode === 'host' && room && (sinceSync += dt) >= 0.2) { sinceSync = 0; room.sync(); }
   if (demo && !running && !document.hidden) { for (let i = 0; i < 2; i++) { step(demo); runAI(demo, () => true); } if (demo.over) openDemo(); return; }
   if (!running || mode === 'guest') return;
@@ -364,4 +365,4 @@ requestAnimationFrame(loop);
 const hash = location.hash; if (hash.startsWith('#r=')) { try { $('roomName').value = cleanRoom(decodeURIComponent(hash.slice(3))); $('fixed').classList.add('call'); } catch { /* 잘못된 주소 */ } } else if (cleanCode(hash).length === 5) { $('joinCode').value = cleanCode(hash); $('join').classList.add('call'); }
 if (!document.fullscreenEnabled) $('fullBtn').remove(); document.addEventListener('gesturestart', e => e.preventDefault()); $('hud').oncontextmenu = e => e.preventDefault();
 $('version').textContent = VERSION; $('keysBody').innerHTML = controls(touch); $('keys').open = innerWidth > 1000 && innerHeight > 600; show('home');
-window.__wwe = { cmd: (p, c) => command(G, p, c), get G() { return G; }, get me() { return me; }, get mode() { return mode; }, get tutor() { return tutor; }, get sel() { return sel; }, set sel(v) { sel = v; }, view, act, step, runAI }; // 자동 검사용
+window.__wwe = { sound, cmd: (p, c) => command(G, p, c), get G() { return G; }, get me() { return me; }, get mode() { return mode; }, get tutor() { return tutor; }, get sel() { return sel; }, set sel(v) { sel = v; }, view, act, step, runAI }; // 자동 검사용
