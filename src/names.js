@@ -16,6 +16,8 @@ export const COLORS = [
   { main: '#e4572e', sub: '#fff1d6' }, { main: '#2e86de', sub: '#f4f7fb' }, { main: '#f2b134', sub: '#3b2a1a' },
   { main: '#8e44ad', sub: '#f6e9ff' }, { main: '#17a589', sub: '#fdf6e3' }, { main: '#e06c9f', sub: '#33202b' },
   { main: '#5d6d7e', sub: '#ffd166' }, { main: '#7a4a2b', sub: '#d8f0c0' },
+  { main: '#c0392b', sub: '#ffe08a' }, { main: '#1f3a6e', sub: '#ff9f43' }, { main: '#3c7a35', sub: '#ffffff' }, { main: '#f0e6d2', sub: '#b03a5b' },
+  { main: '#2c2c34', sub: '#e4572e' }, { main: '#7fd1e8', sub: '#1b3a57' }, { main: '#a3c43a', sub: '#37421a' }, { main: '#d98ae0', sub: '#4b1f5c' },
 ];
 const isReal = name => [...REAL].some(r => name === r || (r.length > 2 && name.includes(r)));
 function word(rng, tails) {

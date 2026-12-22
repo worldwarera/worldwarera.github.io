@@ -15,10 +15,10 @@ export const RESOURCES = [null,
   { key: 'fish', name: '물고기', icon: '🐟', yield: [1, 0, 0], era: 0 }, { key: 'deer', name: '사슴', icon: '🦌', yield: [0, 1, 0], era: 0 },
   { key: 'horse', name: '말', icon: '🐎', yield: [0, 1, 1], era: 0 }, { key: 'stone', name: '돌', icon: '🪨', yield: [0, 1, 0], era: 0 },
   { key: 'iron', name: '철', icon: '⛏️', yield: [0, 1, 0], era: 0 }, { key: 'gold', name: '금', icon: '🪙', yield: [0, 0, 2], era: 0 },
-  { key: 'gem', name: '보석', icon: '💎', yield: [0, 0, 3], era: 0 }, { key: 'coal', name: '석탄', icon: '⚫', yield: [0, 2, 0], era: 4 },
-  { key: 'oil', name: '석유', icon: '🛢️', yield: [0, 3, 0], era: 5 }];
+  { key: 'gem', name: '보석', icon: '💎', yield: [0, 0, 3], era: 0 }, { key: 'coal', name: '석탄', icon: '⚫', yield: [0, 2, 0], era: 5 },
+  { key: 'oil', name: '석유', icon: '🛢️', yield: [0, 3, 0], era: 6 }];
 const RES = Object.fromEntries(RESOURCES.map((r, i) => r && [r.key, i]).filter(Boolean));
-export const SIZES = { small: { name: '작음', w: 44, h: 28 }, normal: { name: '보통', w: 60, h: 38 }, large: { name: '큼', w: 76, h: 48 } };
+export const SIZES = { normal: { name: '보통', w: 76, h: 48 }, large: { name: '큼', w: 96, h: 60 }, huge: { name: '매우 큼', w: 116, h: 72 } };
 export const TYPES = { pangaea: '하나의 대륙', continents: '두 대륙' };
 
 export const isWater = (map, id) => map.terrain[id] <= T.LAKE;
@@ -42,7 +42,7 @@ function components(map, test) {
   }
   return { label, groups };
 }
-export function generateMap({ seed, size = 'normal', type = 'pangaea', players = 4 }) {
+export function generateMap({ seed, size = 'large', type = 'pangaea', players = 4 }) {
   // 시작 위치가 나오지 않는 맵은 시드를 조금 바꿔 다시 만든다
   for (let attempt = 0; attempt < 40; attempt++) {
     const map = build(hashSeed(seed + '#' + size + type + attempt), SIZES[size], type, players);

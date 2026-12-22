@@ -8,7 +8,11 @@ export function neighbor(grid, id, dir) {
   const nc = c + d[0], nr = r + d[1];
   return nc < 0 || nr < 0 || nc >= grid.w || nr >= grid.h ? -1 : nr * grid.w + nc;
 }
-export function neighbors(grid, id) {
+// 이웃과 반경 목록은 매우 자주 쓰므로 맵마다 한 번만 계산해 둔다
+const caches = new WeakMap();
+const cacheOf = grid => { let c = caches.get(grid); if (!c) caches.set(grid, c = { near: [], ring: [] }); return c; };
+export function neighbors(grid, id) { const c = cacheOf(grid).near; return c[id] ??= findNeighbors(grid, id); }
+function findNeighbors(grid, id) {
   const out = [];
   for (let d = 0; d < 6; d++) { const n = neighbor(grid, id, d); if (n >= 0) out.push(n); }
   return out;
@@ -37,12 +41,14 @@ export function tileAt(grid, x, z) {
   const c = q + (r - (r & 1)) / 2;
   return c < 0 || r < 0 || c >= grid.w || r >= grid.h ? -1 : r * grid.w + c;
 }
-export function within(grid, id, radius) {
+// 가까운 칸부터 차례로 들어 있다. 돌려받은 목록을 고치면 안 된다.
+export function within(grid, id, radius) { const c = cacheOf(grid).ring[radius] ??= []; return c[id] ??= findWithin(grid, id, radius); }
+function findWithin(grid, id, radius) {
   const c = id % grid.w, r = (id - c) / grid.w, out = [];
   for (let y = Math.max(0, r - radius); y <= Math.min(grid.h - 1, r + radius); y++)
     for (let x = Math.max(0, c - radius); x <= Math.min(grid.w - 1, c + radius); x++) {
       const t = y * grid.w + x;
       if (distance(grid, id, t) <= radius) out.push(t);
     }
-  return out;
+  return out.sort((a, b) => distance(grid, id, a) - distance(grid, id, b));
 }

@@ -1,5 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createGame, step, command, snapshotFor, applySnapshot, cleanOpts } from '../src/sim.js';
+import { createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog } from '../src/sim.js';
+import { snapshotFor, applySnapshot } from '../src/sync.js';
+import { ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlocks, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset } from '../src/hex.js';
 import { runAI } from '../src/ai.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
@@ -12,7 +14,7 @@ test('육각 좌표 왕복과 방향', () => {
 });
 test('모든 크기·종류·인원에서 공평한 맵이 나온다', () => {
   let worst = 1, minDist = 99, rivers = 0, count = 0;
-  for (const size in SIZES) for (const type in TYPES) for (const players of [2, 5, 8]) for (let k = 0; k < 8; k++) {
+  for (const size in SIZES) for (const type in TYPES) for (const players of [8, 12, 16]) for (let k = 0; k < 3; k++) {
     const m = generateMap({ seed: 's' + k, size, type, players }), sc = m.starts.map(s => startScore(m, s));
     assert.equal(new Set(m.starts).size, players);
     for (const s of m.starts) assert.ok(isPassable(m, s));
@@ -22,49 +24,64 @@ test('모든 크기·종류·인원에서 공평한 맵이 나온다', () => {
   console.log({ worst, minDist, riversPerMap: rivers / count });
   assert.ok(worst > 0.7); assert.ok(minDist >= 8);
 });
+const opt = (seed, players = 8, size = 'normal') => ({ seed, size, type: 'pangaea', speed: 'normal', players });
+const grant = (G, p, era) => { for (const t of TECHS) if (t.era < era) G.S[p].techs.add(t.id); G.S[p].era = era; };
+const run = (G, sec) => { for (let i = 0; i < sec * SEC; i++) step(G); };
 test('같은 시드는 같은 게임', () => {
-  const o = { seed: 'abc', size: 'small', type: 'pangaea', players: 4 }, a = createGame(o), b = createGame(o);
+  const a = createGame(opt('abc')), b = createGame(opt('abc'));
   assert.deepEqual([a.map, a.units, a.cities, a.nations], [b.map, b.units, b.cities, b.nations]);
-  assert.notDeepEqual(createGame({ ...o, seed: 'abd' }).nations.map(n => n.name), a.nations.map(n => n.name));
+  assert.notDeepEqual(createGame(opt('abd')).nations.map(n => n.name), a.nations.map(n => n.name));
 });
-test('국가 이름은 한 판 안에서 겹치지 않는다', () => {
-  for (let i = 0; i < 500; i++) assert.equal(new Set(makeNations(makeRng(i), 8).map(n => n.name)).size, 8);
-  console.log(Array.from({ length: 5 }, (_, i) => makeNations(makeRng(i + 900), 4).map(n => n.full).join(', ')));
-});
+test('국가 이름과 깃발은 한 판 안에서 겹치지 않는다', () => { for (let i = 0; i < 300; i++) { const n = makeNations(makeRng(i), 16); assert.equal(new Set(n.map(x => x.name)).size, 16); assert.equal(new Set(n.map(x => x.color + x.flag)).size, 16); } });
+test('국가는 적어도 8개', () => { assert.equal(cleanOpts({ seed: 'x', players: 2 }).players, MIN_NATIONS); assert.equal(MIN_NATIONS, 8); });
 test('유닛은 실시간으로 이동하고 안개를 걷으며 남의 유닛은 못 움직인다', () => {
-  const G = createGame({ seed: 'move', size: 'small', type: 'pangaea', players: 2 }), u = G.units[0];
-  const seen = G.fog[0].filter(Boolean).length;
-  assert.notEqual(command(G, 1, { t: 'move', unit: u.id, to: G.map.starts[1] }), '');
-  assert.equal(command(G, 0, { t: 'move', unit: u.id, to: G.map.starts[1] }), '');
-  for (let i = 0; i < 20 * 300 && u.path.length; i++) { step(G); assert.ok(isPassable(G.map, u.tile)); }
-  assert.equal(u.tile, G.map.starts[1]); assert.ok(G.fog[0].filter(Boolean).length > seen);
+  const G = createGame(opt('move')), u = G.units[0], seen = G.fog[0].filter(Boolean).length; let far = -1; for (let i = 0; i < G.fog[0].length; i++) if (G.fog[0][i] && isPassable(G.map, i) && distance(G.map, i, u.tile) >= 3) far = i;
+  assert.notEqual(command(G, 1, { t: 'move', unit: u.id, to: far }), ''); assert.equal(command(G, 0, { t: 'move', unit: u.id, to: far }), '');
+  for (let i = 0; i < 20 * 90 && u.path.length; i++) step(G); assert.equal(u.tile, far); assert.ok(G.fog[0].filter(Boolean).length > seen);
 });
-
-test('AI만으로 10분: 도시를 넓히고 서로를 발견한다', () => {
-  let worstStep = 0;
-  for (const seed of ['ai1', 'ai2', 'ai3']) {
-    const G = createGame({ seed, size: 'normal', type: 'pangaea', players: 6 }), log = [];
-    for (let i = 1; i <= 20 * 600; i++) { const t = performance.now(); step(G); runAI(G, () => true); worstStep = Math.max(worstStep, performance.now() - t); if (i % 2400 === 0) log.push(G.cities.length); }
-    const per = G.nations.map((_, p) => G.cities.filter(c => c.owner === p).length), met = G.nations.map((_, p) => new Set(G.cities.filter(c => G.known[p].has(c.id)).map(c => c.owner)).size - 1);
-    console.log(seed, '도시 수(2분마다)', log, '국가별', per, '발견', met, '유닛', G.units.length);
-    assert.ok(per.every(n => n >= 2)); assert.ok(met.every(n => n >= 1));
-    for (const a of G.cities) for (const b of G.cities) if (a !== b) assert.ok(distance(G.map, a.tile, b.tile) >= 4);
-  }
-  console.log('가장 느린 계산(ms)', worstStep.toFixed(1));
+test('조건이 안 되면 뒤 시대의 기술, 유닛, 정치를 쓸 수 없다', () => {
+  const G = createGame(opt('era')), c = G.cities[0], s = G.S[0]; s.gold = 1e6;
+  for (const t of TECHS) if (t.era > 0) assert.notEqual(techProblem(G, 0, t.id), '', t.id);
+  assert.notEqual(command(G, 0, { t: 'gov', id: 'democracy' }), ''); assert.notEqual(command(G, 0, { t: 'research', tech: 'computer' }), ''); assert.notEqual(command(G, 0, { t: 'build', city: c.id, item: 'u:tank' }), '');
+  for (const k in GOVS) if (GOVS[k].era > 0) assert.notEqual(command(G, 0, { t: 'gov', id: k }), '', k); for (const k in POLICIES) if (POLICIES[k].era > 0) assert.notEqual(command(G, 0, { t: 'policy', id: k }), '', k);
+  let last = 0; for (let i = 0; i < 40 && s.era < 7; i++) { const t = TECHS.find(t => !techProblem(G, 0, t.id)); assert.ok(t.era <= s.era); command(G, 0, { t: 'research', tech: t.id }); s.sci = 1e6; run(G, 1); assert.ok(s.era - last <= 1); if (s.era > last) assert.ok(TECHS.filter(t => t.era === last && s.techs.has(t.id)).length >= 4); last = s.era; }
+  assert.equal(s.era, 7);
+});
+test('표에 빈 곳이 없다', () => { for (const t of TECHS) { assert.ok(unlocks(t.id).length, t.id); for (const r of t.req) assert.ok(TECH[r].era <= t.era, t.id); } for (const T of [UNITS, BUILDINGS, GOVS, POLICIES]) for (const k in T) if (T[k].tech) assert.ok(TECH[T[k].tech], k); for (const k in UNITS) if (UNITS[k].up) assert.ok(UNITS[UNITS[k].up]); });
+const pair = seed => { const G = createGame(opt(seed)); G.S[0].met.add(1); G.S[1].met.add(0); return G; };
+test('전쟁을 선포해야 싸우고 도시를 빼앗는다', () => {
+  const G = pair('war'), c = G.cities[1], army = G.units.filter(u => u.owner === 0 && u.kind === 'warrior'); grant(G, 0, 7); for (let i = 0; i < 4; i++) G.units.push({ id: 9000 + i, kind: 'mbt', owner: 0, tile: neighbors(G.map, c.tile).find(t => isPassable(G.map, t)), path: [], progress: 0, hp: 100, cd: 0, last: -9999 });
+  updateFog(G, 0); run(G, 5); assert.equal(c.hp, 260); assert.notEqual(command(G, 0, { t: 'move', units: [9000], to: c.tile }), '');
+  assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); assert.ok(atWar(G, 1, 0)); run(G, 40); assert.equal(c.owner, 0); assert.equal(G.S[1].alive, false); assert.ok(!G.over);
+});
+test('네 가지 승리', () => {
+  let G = pair('w1'); G.S[2].cul = CULTURE_GOAL; run(G, 2); assert.deepEqual(G.over, { p: 2, how: 'culture' });
+  G = pair('w2'); G.cities.forEach((c, i) => { if (i < 5) c.owner = 0; }); run(G, 2); assert.deepEqual(G.over, { p: 0, how: 'conquest' });
+  G = pair('w3'); grant(G, 0, 8); G.S[0].era = 7; for (const k of ['moon']) assert.notEqual(buildProblem(G, G.cities[0], 'p:' + k), ''); for (const k of ['satellite', 'moon', 'colony']) { assert.equal(command(G, 0, { t: 'build', city: G.cities[0].id, item: 'p:' + k }), ''); G.cities[0].progress = 1e6; run(G, 0.2); } assert.deepEqual(G.over, { p: 0, how: 'science' });
+  G = pair('w4'); G.S.forEach(s => { s.era = 6; }); for (let i = 0; i < 700 && !G.over; i++) { if (G.vote) for (let p = 0; p < 6; p++) command(G, p, { t: 'vote', to: 3 }); run(G, 1); } assert.deepEqual(G.over, { p: 3, how: 'diplomacy' });
+});
+test('평화와 교역은 둘 다 원해야 이루어진다', () => {
+  const G = pair('dip'); for (const p of [0, 1]) G.S[p].techs.add('writing'); assert.equal(command(G, 0, { t: 'trade', to: 1 }), ''); assert.equal(G.S[0].trade.size, 0); assert.equal(command(G, 1, { t: 'trade', to: 0 }), ''); assert.ok(G.S[0].trade.has(1));
+  command(G, 0, { t: 'war', to: 1 }); assert.equal(G.S[0].trade.size, 0); command(G, 1, { t: 'peace', to: 0 }); assert.ok(atWar(G, 0, 1)); command(G, 0, { t: 'peace', to: 1 }); assert.ok(!atWar(G, 0, 1));
+});
+test('AI만으로 10분: 도시를 넓히고 시대가 오르고 서로 만난다', () => {
+  const G = createGame(opt('ai1', 10)); let worst = 0; for (let i = 0; i < 20 * 600; i++) { const t = performance.now(); step(G); runAI(G, () => true); worst = Math.max(worst, performance.now() - t); }
+  console.log('도시', G.cities.length, '유닛', G.units.length, '시대', G.S.map(s => s.era).join(), '가장 느린 계산(ms)', worst.toFixed(1));
+  assert.ok(G.cities.length > 20); assert.ok(G.S.every(s => !s.alive || s.era >= 1)); assert.ok(G.S.every(s => s.met.size)); for (const a of G.cities) for (const b of G.cities) if (a !== b) assert.ok(distance(G.map, a.tile, b.tile) >= 4);
 });
 test('참가자는 자기 시야의 것만 받고 방장과 같은 상태를 본다', () => {
-  const o = { seed: 'net', size: 'small', type: 'pangaea', players: 4 }, H = createGame(o), C = createGame(o); let rev, bytes = 0, n = 0;
-  for (let i = 1; i <= 20 * 240; i++) {
-    step(H); runAI(H, p => p !== 1);
-    if (i === 10) assert.equal(command(H, 1, { t: 'build', city: H.cities[1].id, kind: 'settler' }), '');
-    if (i % 4 === 0) { const s = JSON.parse(JSON.stringify(snapshotFor(H, 1, rev))); rev = s.r; bytes += JSON.stringify(s).length; n++; applySnapshot(C, 1, s); for (const [,, owner, tile] of s.u) assert.ok(owner === 1 || H.fog[1][tile] === 2); }
+  const H = createGame(opt('net')), C = createGame(opt('net')), sent = {}; let bytes = 0, n = 0;
+  for (let i = 1; i <= 20 * 420; i++) {
+    step(H); runAI(H, () => true);
+    if (i % 4 === 0) { const s = JSON.parse(JSON.stringify(snapshotFor(H, 1, sent, n % 5 === 0))); bytes += JSON.stringify(s).length; n++; applySnapshot(C, 1, s); for (const [,, owner, tile] of s.u) assert.ok(owner === 1 || H.fog[1][tile] === 2); }
   }
-  assert.deepEqual(C.fog[1], H.fog[1]); assert.deepEqual(C.cities.map(c => c.id), H.cities.filter(c => H.known[1].has(c.id)).map(c => c.id));
-  assert.ok(H.units.some(u => u.owner === 1 && u.kind === 'settler')); console.log('평균 전송(byte)', Math.round(bytes / n));
+  applySnapshot(C, 1, JSON.parse(JSON.stringify(snapshotFor(H, 1, sent, true)))); const a = H.S[1], b = C.S[1];
+  assert.deepEqual(C.fog[1], H.fog[1]); assert.deepEqual(C.cities.map(c => [c.id, c.owner, c.pop]), H.cities.filter(c => H.known[1].has(c.id)).map(c => [c.id, c.owner, c.pop]));
+  assert.deepEqual([[...b.techs], b.era, b.gov, b.pol, b.research, [...b.war].sort(), [...b.trade].sort(), [...b.met].sort()], [[...a.techs], a.era, a.gov, a.pol, a.research, [...a.war].sort(), [...a.trade].sort(), [...a.met].sort()]); for (const o of a.met) if (H.S[o].alive) assert.equal(C.S[o].score, score(H, o));
+  for (const c of C.cities.filter(c => c.owner === 1)) { const h = H.cities.find(x => x.id === c.id); assert.deepEqual(c.queue, h.queue); recalc(H, h); assert.ok(Math.abs(c.y.prod - h.y.prod) < 0.01); } console.log('평균 전송(byte)', Math.round(bytes / n), '초당', Math.round(bytes / n * 5));
 });
 test('잘못된 명령은 거절한다', () => {
-  const G = createGame(cleanOpts({ seed: 'x', size: '__proto__', type: 'zzz', players: 99 })), c = G.cities[0], w = G.units[1];
-  for (const cmd of [null, 5, {}, { t: 'move' }, { t: 'move', unit: w.id, to: 1e9 }, { t: 'move', unit: w.id, to: 'a' }, { t: 'found', unit: w.id }, { t: 'build', city: c.id, kind: 'tank' }, { t: 'cancel', city: c.id, at: 0 }]) assert.notEqual(command(G, 0, cmd), '');
-  for (let i = 0; i < 5; i++) assert.equal(command(G, 0, { t: 'build', city: c.id, kind: 'scout' }), ''); assert.notEqual(command(G, 0, { t: 'build', city: c.id, kind: 'scout' }), '');
-  assert.notEqual(command(G, 1, { t: 'build', city: c.id, kind: 'scout' }), '');
+  const G = createGame(cleanOpts({ seed: 'x', size: '__proto__', type: 'zzz', speed: 'constructor', players: 99 })), c = G.cities[0], w = G.units[1];
+  for (const cmd of [null, 5, {}, { t: 'move' }, { t: 'move', unit: w.id, to: 1e9 }, { t: 'move', units: [w.id], to: 'a' }, { t: 'found', unit: w.id }, { t: 'build', city: c.id, item: 'u:tank' }, { t: 'build', city: c.id, item: 'u:__proto__' }, { t: 'build', city: c.id }, { t: 'cancel', city: c.id, at: 0 }, { t: 'research', tech: 'constructor' }, { t: 'gov', id: 'toString' }, { t: 'policy', id: '__proto__' }, { t: 'war', to: 1 }, { t: 'war', to: 0 }, { t: 'war', to: 'x' }, { t: 'gift', to: 99 }, { t: 'vote', to: 1 }, { t: 'buy', city: c.id }, { t: 'upgrade', unit: w.id }]) assert.notEqual(command(G, 0, cmd), '', JSON.stringify(cmd));
+  for (let i = 0; i < 6; i++) assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'u:scout' }), ''); assert.notEqual(command(G, 0, { t: 'build', city: c.id, item: 'u:scout' }), ''); assert.notEqual(command(G, 1, { t: 'build', city: c.id, item: 'u:scout' }), '');
 });

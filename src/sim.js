@@ -1,48 +1,147 @@
-// 게임 규칙. 화면과 분리되어 있고, 방장 브라우저에서만 돌아간다. 참가자는 snapshotFor로 받은 상태를 보여 준다.
+// 게임 규칙. 화면과 분리되어 있고, 방장 브라우저에서만 돌아간다. 참가자는 net 상태(sync.js)를 받아 보여 준다.
 import { makeRng, hashSeed } from './rng.js';
-import { generateMap, isPassable, edgeKey, tileYield, SIZES, TYPES } from './mapgen.js';
+import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T } from './mapgen.js';
 import { makeNations, makeCityName } from './names.js';
 import { neighbors, within, distance } from './hex.js';
+import { UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, CULTURE_GOAL, VOTE_ERA, VOTE_EVERY, SPEEDS } from './data.js';
 
-export const TICK = 0.05; // 초
-export const KINDS = ['scout', 'warrior', 'settler'];
-export const UNITS = {
-  scout: { name: '정찰병', speed: 1.25, sight: 3, cost: 10 },
-  warrior: { name: '전사', speed: 0.8, sight: 2, cost: 15 },
-  settler: { name: '개척자', speed: 0.7, sight: 2, cost: 30 },
-};
-export const CITY_GAP = 4, MAX_NATIONS = 8, MAX_QUEUE = 5;
+export const TICK = 0.05, SEC = 20; // 한 번 계산 = 0.05초
+export const CITY_GAP = 4, MIN_NATIONS = 8, MAX_NATIONS = 16, MAX_QUEUE = 6, RATE = 0.12, CHAOS = 20;
 
 export function cleanOpts(o) {
-  return { seed: String(o.seed).slice(0, 16), size: Object.hasOwn(SIZES, o.size) ? o.size : 'normal', type: Object.hasOwn(TYPES, o.type) ? o.type : 'pangaea', players: Math.min(MAX_NATIONS, Math.max(2, o.players | 0)) };
+  const pick = (t, k, d) => Object.hasOwn(t, k) ? k : d;
+  return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'pangaea'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)) };
 }
 export function createGame(opts) {
-  const map = generateMap(opts), nations = makeNations(makeRng(hashSeed(opts.seed + '/nations')), opts.players);
-  const G = { opts, map, nations, tick: 0, nextId: 1, cities: [], units: [], owner: new Int8Array(map.w * map.h).fill(-1), cityRev: 0, rng: makeRng(hashSeed(opts.seed + '/play')),
-    fog: nations.map(() => new Uint8Array(map.w * map.h)), known: nations.map(() => new Set()), knownRev: nations.map(() => 0), events: nations.map(() => []) };
+  const map = generateMap(opts), nations = makeNations(makeRng(hashSeed(opts.seed + '/nations')), opts.players), N = nations.length;
+  const G = { opts, map, nations, tick: 0, nextId: 1, cities: [], units: [], owner: new Int8Array(map.w * map.h).fill(-1), cityRev: 0, rng: makeRng(hashSeed(opts.seed + '/play')), speed: SPEEDS[opts.speed ?? 'normal'][1],
+    fog: nations.map(() => new Uint8Array(map.w * map.h)), known: nations.map(() => new Set()), knownRev: nations.map(() => 0), events: nations.map(() => []), fx: [], at: new Map(), over: null, vote: null, nextVote: 0, votes: 0,
+    S: nations.map((_, i) => ({ alive: true, gold: 40, sci: 0, cul: 0, research: null, techs: new Set(), era: 0, gov: 'tribe', pol: { eco: 'gather', mil: 'hunters', soc: 'elders' }, chaos: 0, project: 0, war: new Set(), offers: new Set(), trade: new Set(), tradeOffers: new Set(), since: {}, rel: Array.from({ length: N }, (_, j) => i === j ? 0 : 10), met: new Set(), inc: { gold: 0, sci: 0, cul: 0 }, fx: {}, vote: null })) };
   nations.forEach((nation, i) => {
-    const tile = map.starts[i]; addCity(G, i, tile, nation.capital, true);
-    const free = neighbors(map, tile).filter(t => isPassable(map, t));
+    remod(G, i); const tile = map.starts[i]; addCity(G, i, tile, nation.capital, true);
+    const free = neighbors(map, tile).filter(t => !isWater(map, t) && map.relief[t] !== 2);
     addUnit(G, 'scout', i, free[0] ?? tile); addUnit(G, 'warrior', i, free[1] ?? tile);
   });
-  nations.forEach((_, i) => updateFog(G, i));
+  indexUnits(G); nations.forEach((_, i) => updateFog(G, i));
   return G;
 }
-function addUnit(G, kind, owner, tile) { const u = { id: G.nextId++, kind, owner, tile, path: [], progress: 0 }; G.units.push(u); return u; }
+function addUnit(G, kind, owner, tile) { const u = { id: G.nextId++, kind, owner, tile, path: [], progress: 0, hp: 100, cd: 0, last: -9999 }; G.units.push(u); return u; }
 function addCity(G, owner, tile, name, capital = false) {
-  const territory = within(G.map, tile, 1).filter(t => G.owner[t] < 0); territory.forEach(t => { G.owner[t] = owner; });
-  const c = { id: G.nextId++, owner, tile, name, capital, territory, queue: [], progress: 0 }; G.cities.push(c); G.cityRev++; return c;
+  const c = { id: G.nextId++, owner, home: owner, tile, name, capital, territory: [], queue: [], progress: 0, pop: capital ? 2 : 1, food: 0, hp: 260, cd: 0, last: -9999, b: [], y: null };
+  G.cities.push(c); spread(G, c); recalc(G, c); return c;
 }
-export const unitCost = (G, owner, kind) => UNITS[kind].cost + (kind === 'settler' ? 15 * (G.cities.filter(c => c.owner === owner).length - 1) : 0);
-// 초당 생산력. 기본값과 식량도 조금 반영해서 망치가 없는 땅에서 시작해도 뒤처지지 않는다
-export const cityRate = (G, c) => 0.055 * c.territory.reduce((s, t) => { const y = tileYield(G.map, t, 0); return s + y[1] + y[0] * 0.3; }, c.capital ? 4 : 2.5);
+function spread(G, c) { // 인구가 늘면 영토가 넓어진다
+  const r = c.pop >= 9 ? 3 : c.pop >= 3 ? 2 : 1; c.territory = c.territory.filter(t => G.owner[t] === c.owner); const own = new Set(c.territory);
+  for (const t of within(G.map, c.tile, r)) if (G.owner[t] < 0) { G.owner[t] = c.owner; own.add(t); }
+  c.territory = [...own]; G.cityRev++;
+}
+const cityById = (G, id) => G.cities.find(c => c.id === id);
+export const citiesOf = (G, p) => G.cities.filter(c => c.owner === p);
+export const has = (G, p, tech) => !tech || G.S[p].techs.has(tech);
+export const atWar = (G, a, b) => a !== b && G.S[a].war.has(b);
+
+// ---------- 경제 ----------
+export function remod(G, p) { const s = G.S[p], fx = {}; for (const src of [GOVS[s.gov].fx, ...Object.values(s.pol).map(k => POLICIES[k].fx)]) for (const k in src) fx[k] = (fx[k] ?? 0) + src[k]; s.fx = fx; }
+const fx = (G, p, k) => 1 + (G.S[p].fx[k] ?? 0);
+export const popCap = c => 7 + c.b.reduce((s, b) => s + (BUILDINGS[b].cap ?? 0), 0);
+export const foodNeed = pop => 14 + 8 * pop + pop * pop * 0.9;
+export function recalc(G, c) {
+  const { map } = G, s = G.S[c.owner], y = [2, 2, 1], sum = { food: 0, prod: 0, gold: 0, sci: 0, cul: 0 }, pct = { prod: 0, gold: 0, sci: 0, cul: 0 }; let sea = 0;
+  for (const b of c.b) { const B = BUILDINGS[b]; for (const k in sum) sum[k] += B[k] ?? 0; for (const k in pct) pct[k] += (B[k + 'P'] ?? 0) / 100; sea += B.sea ?? 0; }
+  const tiles = c.territory.filter(t => t !== c.tile).map(t => { const v = tileYield(map, t, s.era); if (sea && isWater(map, t)) { v[0] += sea; v[2] += sea; } return v; }).sort((a, b) => b[0] * 1.15 + b[1] * 1.1 + b[2] * 0.6 - a[0] * 1.15 - a[1] * 1.1 - a[2] * 0.6);
+  for (const v of tiles.slice(0, c.pop)) for (let i = 0; i < 3; i++) y[i] += v[i];
+  const cap = c.capital && c.owner === c.home ? 1 : 0, calm = s.chaos > 0 ? 0.5 : 1;
+  c.y = {
+    food: (y[0] + sum.food + c.pop * 0.25 * Math.min(4, s.era)) * fx(G, c.owner, 'food') - c.pop * 1.7,
+    prod: (y[1] + sum.prod + cap * 2 + c.pop * 0.12 * s.era) * (1 + pct.prod) * fx(G, c.owner, 'prod') * calm,
+    gold: (y[2] + sum.gold + cap * 3 + c.pop * 0.18) * (1 + pct.gold) * fx(G, c.owner, 'gold') * calm,
+    sci: (sum.sci + cap * 3 + c.pop * 0.7) * (1 + pct.sci) * fx(G, c.owner, 'sci') * calm,
+    cul: (sum.cul + cap * 1 + c.pop * 0.1) * (1 + pct.cul) * fx(G, c.owner, 'cul') * calm,
+  };
+}
+export const itemOf = key => { const [t, id] = String(key).split(':'); const table = t === 'u' ? UNITS : t === 'b' ? BUILDINGS : t === 'p' ? PROJECTS : null; return table && Object.hasOwn(table, id) ? { t, id, def: table[id] } : null; };
+export const hasResource = (G, p, key) => !key || G.cities.some(c => c.owner === p && c.territory.some(t => RESOURCES[G.map.resource[t]]?.key === key && RESOURCES[G.map.resource[t]].era <= G.S[p].era));
+export const coastal = (G, c) => neighbors(G.map, c.tile).some(t => G.map.terrain[t] === T.COAST);
+export function itemCost(G, p, key) {
+  const { t, id, def } = itemOf(key), n = citiesOf(G, p).length;
+  if (id === 'settler') return Math.round((def.cost + 14 * Math.max(0, n - 1)) * fx(G, p, 'settler'));
+  return def.cost;
+}
+export const itemRate = (G, c, key) => { const { t, id } = itemOf(key); return Math.max(0.5, c.y.prod) * RATE * G.speed * (t === 'u' && id !== 'settler' ? fx(G, c.owner, 'army') : t === 'b' ? fx(G, c.owner, 'build') : 1); };
+export function buildProblem(G, c, key) {
+  const it = itemOf(key), p = c.owner, s = G.S[p]; if (!it) return '만들 수 없습니다'; const { t, id, def } = it;
+  if (!has(G, p, def.tech)) return `${TECH[def.tech].name} 기술이 필요합니다`;
+  if (t === 'u') { if (!hasResource(G, p, def.res)) return `영토 안에 ${RESOURCES.find(r => r?.key === def.res).name} 자원이 필요합니다`; if (def.dom === 'sea' && !coastal(G, c)) return '바닷가 도시에서만 만들 수 있습니다'; if (id === 'settler' && c.pop < 2) return '인구가 2 이상이어야 합니다'; }
+  if (t === 'b') { if (c.b.includes(id) || c.queue.includes(key)) return '이미 있습니다'; if (def.coast && !coastal(G, c)) return '바닷가 도시에만 지을 수 있습니다'; }
+  if (t === 'p') { if (TECHS.some(x => x.era === ERAS.length - 1 && !s.techs.has(x.id))) return '현대 기술을 모두 연구해야 합니다'; if (s.project !== def.step) return s.project > def.step ? '이미 끝낸 계획입니다' : '앞 단계를 먼저 끝내야 합니다'; if (G.cities.some(o => o.owner === p && o.queue.includes(key))) return '이미 진행 중입니다'; }
+  return '';
+}
+export const buyCost = (G, c) => c.queue.length ? Math.ceil(Math.max(0, itemCost(G, c.owner, c.queue[0]) - c.progress) * 3 + 15) : 0;
+export const techProblem = (G, p, id) => { const t = Object.hasOwn(TECH, id) ? TECH[id] : null, s = G.S[p]; if (!t) return '없는 기술입니다'; if (s.techs.has(id)) return '이미 연구했습니다'; if (t.era > s.era) return `${ERAS[t.era]} 시대가 되어야 합니다`; const miss = t.req.filter(r => !s.techs.has(r)); return miss.length ? `먼저 필요: ${miss.map(r => TECH[r].name).join(', ')}` : ''; };
+// 큰 나라는 기술 비용이 조금씩 비싸지고 도시마다 내는 문화는 줄어, 땅만 넓혀서 다 이기지는 못한다
+export const techCost = (G, p, id) => Math.round(TECH_COST[TECH[id].era] * (1 + 0.045 * Math.max(0, citiesOf(G, p).length - 5)));
+export const eraProgress = (G, p) => TECHS.filter(t => t.era === G.S[p].era && G.S[p].techs.has(t.id)).length;
+export const polProblem = (G, p, def) => has(G, p, def.tech) ? '' : `${ERAS[def.era]} 시대의 ${TECH[def.tech].name} 기술이 필요합니다`;
+export const upkeep = (G, p) => Math.max(0, G.units.filter(u => u.owner === p && u.kind !== 'settler').length - 4 - citiesOf(G, p).length) * (0.5 + G.S[p].era * 0.4) * fx(G, p, 'upkeep');
+export const power = (G, p) => G.units.reduce((s, u) => u.owner === p ? s + UNITS[u.kind].str * u.hp / 100 : s, 0) * fx(G, p, 'atk');
+export const score = (G, p) => { const s = G.S[p], cs = citiesOf(G, p); return Math.round(cs.length * 6 + cs.reduce((a, c) => a + c.pop, 0) * 2 + s.techs.size * 5 + s.era * 12 + s.cul / 60); };
+const say = (G, p, text) => { if (G.events[p].length < 30) G.events[p].push(text); };
+const sayAll = (G, text) => G.nations.forEach((_, i) => say(G, i, text));
+
+function learn(G, p, id) {
+  const s = G.S[p]; s.techs.add(id); say(G, p, `연구 완료: ${TECH[id].name}`); if (s.research === id) s.research = null;
+  while (s.era < ERAS.length - 1 && eraProgress(G, p) >= ERA_NEED) { s.era++; G.cityRev++; say(G, p, `${ERAS[s.era]} 시대가 열렸습니다`); G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: ${ERAS[s.era]} 시대 진입`); }); }
+}
+function economy(G, p) { // 1초에 한 번
+  const s = G.S[p], cs = citiesOf(G, p); if (!s.alive) return; if (s.chaos > 0) { s.chaos--; if (!s.chaos) say(G, p, '정치 혼란이 끝났습니다'); }
+  const k = RATE * G.speed; let gold = 0, sci = 0, cul = 0;
+  for (const c of cs) {
+    recalc(G, c); gold += c.y.gold; sci += c.y.sci; cul += c.y.cul;
+    c.food += c.y.food * k * (c.y.food > 0 ? fx(G, p, 'growth') : 1);
+    if (c.food < 0) { if (c.pop > 1) { c.pop--; c.food = foodNeed(c.pop) * 0.5; } else c.food = 0; }
+    else if (c.food >= foodNeed(c.pop)) { if (c.pop < popCap(c)) { c.food = 0; c.pop++; spread(G, c); } else c.food = foodNeed(c.pop); }
+    if (G.tick - c.last > 8 * SEC && c.hp < cityMax(c)) c.hp = Math.min(cityMax(c), c.hp + 3);
+  }
+  for (const o of s.trade) { const v = 2 + Math.min(s.era, G.S[o].era) * 1.6; gold += v; sci += v * 0.5; }
+  cul /= 1 + 0.07 * Math.max(0, cs.length - 6); gold -= upkeep(G, p); s.inc = { gold: gold * k, sci: sci * k, cul: cul * k }; s.gold += gold * k; s.cul += cul * k;
+  if (s.gold < 0) { s.gold = 0; const u = G.units.filter(x => x.owner === p && x.kind !== 'settler').sort((a, b) => UNITS[a.kind].str - UNITS[b.kind].str)[0]; if (u && gold < 0 && G.tick % (15 * SEC) < SEC) { kill(G, u); say(G, p, `금이 모자라 ${UNITS[u.kind].name} 부대가 흩어졌습니다`); } }
+  s.sci = Math.min(s.sci + sci * k, s.research ? Infinity : 200 + s.era * 120);
+  if (s.research && s.sci >= techCost(G, p, s.research)) { s.sci -= techCost(G, p, s.research); learn(G, p, s.research); }
+  for (let o = 0; o < G.nations.length; o++) if (o !== p) { // 호감도는 서서히 움직인다
+    const goal = atWar(G, p, o) ? -80 : 10 + (s.trade.has(o) ? 45 : 0) + ((G.S[o].fx.rel ?? 0) * 40) + (G.S[o].gov === s.gov && s.gov !== 'tribe' ? 12 : 0);
+    s.rel[o] += Math.sign(goal - s.rel[o]) * Math.min(0.12, Math.abs(goal - s.rel[o]));
+  }
+}
+export const tradeSlots = (G, p) => 1 + Math.ceil(G.S[p].era / 2); // 시대가 오르면 교역 상대를 늘릴 수 있다
+export const cityMax = c => 260 + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0) * 4, 0);
+export const cityStr = (G, c) => (13 + G.S[c.owner].era * 11 + c.pop * 0.9 + (c.capital ? 8 : 0) + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0), 0)) * fx(G, c.owner, 'wall');
+function finish(G, c, key) {
+  const { t, id, def } = itemOf(key), p = c.owner;
+  if (t === 'u') {
+    const want = UNITS[id].dom === 'sea', spot = neighbors(G.map, c.tile).filter(n => want ? G.map.terrain[n] === T.COAST : !isWater(G.map, n) && G.map.relief[n] !== 2).filter(n => !hostileAt(G, p, n)).sort((a, b) => (G.at.get(a)?.length ?? 0) - (G.at.get(b)?.length ?? 0))[0] ?? c.tile;
+    if (id === 'settler') { c.pop = Math.max(1, c.pop - 1); } addUnit(G, id, p, spot);
+  } else if (t === 'b') { c.b.push(id); recalc(G, c); G.cityRev++; }
+  else { G.S[p].project++; sayAll(G, `${G.nations[p].name}: ${def.name} 성공`); if (G.S[p].project >= Object.keys(PROJECTS).length) win(G, p, 'science'); }
+  say(G, p, `${c.name}: ${def.name} 완성`);
+}
+function win(G, p, how) { if (!G.over) { G.over = { p, how }; G.nations.forEach((_, i) => { G.knownRev[i]++; }); } }
+
+// ---------- 이동 ----------
 export function foundProblem(G, player, tile) {
-  if (!isPassable(G.map, tile)) return '이곳에는 도시를 세울 수 없습니다';
+  if (isWater(G.map, tile) || G.map.relief[tile] === 2) return '이곳에는 도시를 세울 수 없습니다';
   if (G.owner[tile] >= 0 && G.owner[tile] !== player) return '다른 국가의 영토입니다';
   if (G.cities.some(c => distance(G.map, c.tile, tile) < CITY_GAP)) return `다른 도시와 ${CITY_GAP}칸 이상 떨어져야 합니다`;
   return '';
 }
-export function moveCost(map, a, b) {
+export function canEnter(G, p, kind, t) { // 지형만 본다
+  const { map } = G, dom = UNITS[kind].dom, s = G.S[p]; if (dom === 'air') return true; const terr = map.terrain[t];
+  if (dom === 'sea') return terr === T.COAST || (terr === T.OCEAN && s.techs.has('navigation'));
+  if (terr > T.LAKE) return map.relief[t] !== 2;
+  return terr === T.OCEAN ? s.techs.has('navigation') : s.techs.has('sailing');
+}
+const foreignCity = (G, p, t) => { const c = G.cityAt?.get(t); return c && c.owner !== p ? c : null; };
+export function moveCost(G, kind, a, b) {
+  const { map } = G; if (UNITS[kind].dom) return 1; if (isWater(map, b)) return isWater(map, a) ? 0.9 : 2; if (isWater(map, a)) return 2;
   return 1 + (map.relief[b] === 1 ? 0.7 : 0) + (map.feature[b] ? 0.6 : 0) + (map.rivers.has(edgeKey(a, b)) ? 0.8 : 0);
 }
 function push(h, item) { let i = h.push(item) - 1; while (i) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } }
@@ -52,101 +151,162 @@ function pop(h) {
   return top;
 }
 // 아직 가 보지 않은 타일은 지날 수 있다고 보고 길을 찾는다. 그래야 길찾기로 안개 속 지형이 새지 않는다.
-export function findPath(G, owner, from, to) {
-  const { map } = G, fog = G.fog[owner];
-  if (from === to || (fog[to] && !isPassable(map, to))) return [];
-  const n = fog.length, cost = new Float32Array(n).fill(Infinity), prev = new Int32Array(n), open = []; cost[from] = 0; push(open, [0, from, 0]);
+let costBuf = new Float32Array(0), prevBuf = new Int32Array(0);
+export function findPath(G, owner, kind, from, to) {
+  const { map } = G, fog = G.fog[owner], n = fog.length; if (from === to || (fog[to] && !canEnter(G, owner, kind, to))) return [];
+  if (costBuf.length !== n) { costBuf = new Float32Array(n); prevBuf = new Int32Array(n); } const cost = costBuf.fill(Infinity), prev = prevBuf, open = []; cost[from] = 0; push(open, [0, from, 0]);
   while (open.length) {
     const [, cur, at] = pop(open);
     if (cur === to) { const path = []; for (let t = to; t !== from; t = prev[t]) path.push(t); return path.reverse(); }
     if (at > cost[cur] + 1e-4) continue;
     for (const t of neighbors(map, cur)) {
-      if (fog[t] && !isPassable(map, t)) continue;
-      const c = cost[cur] + (fog[t] ? moveCost(map, cur, t) : 1.3);
-      if (c < cost[t] - 1e-5) { cost[t] = c; prev[t] = cur; push(open, [c + distance(map, t, to), t, c]); }
+      if (fog[t] && (!canEnter(G, owner, kind, t) || (t !== to && UNITS[kind].dom !== 'air' && G.known[owner].has(foreignCity(G, owner, t)?.id)))) continue;
+      const c = cost[cur] + (fog[t] ? moveCost(G, kind, cur, t) : 1.3);
+      if (c < cost[t] - 1e-5) { cost[t] = c; prev[t] = cur; push(open, [c + distance(map, t, to) * 0.9, t, c]); }
     }
   }
   return [];
 }
-// 모든 조작은 명령으로 들어온다. player는 보낸 사람의 국가 번호. 돌려주는 글은 실패 이유이고, 빈 글이면 성공.
-export function command(G, player, cmd) {
-  if (!cmd || typeof cmd !== 'object') return '잘못된 명령입니다';
-  if (cmd.t === 'move' || cmd.t === 'found') {
-    const u = G.units.find(x => x.id === cmd.unit); if (!u || u.owner !== player) return '내 유닛이 아닙니다';
-    if (cmd.t === 'found') {
-      if (u.kind !== 'settler') return '개척자만 도시를 세울 수 있습니다';
-      if (u.progress > 0) return '멈춘 뒤에 세울 수 있습니다';
-      const why = foundProblem(G, player, u.tile); if (why) return why;
-      const names = new Set(G.cities.map(c => c.name)); let name; do name = makeCityName(G.rng); while (names.has(name));
-      G.units.splice(G.units.indexOf(u), 1); addCity(G, player, u.tile, name); updateAll(G); return '';
+function indexUnits(G) { const m = G.at; m.clear(); for (const u of G.units) { const l = m.get(u.tile); if (l) l.push(u); else m.set(u.tile, [u]); } G.cityAt = new Map(G.cities.map(c => [c.tile, c])); }
+function hostileAt(G, p, t) { const c = G.cityAt.get(t); if (c && atWar(G, p, c.owner)) return c; const l = G.at.get(t); return l ? l.find(u => u.hp > 0 && atWar(G, p, u.owner)) : undefined; }
+
+// ---------- 명령: 모든 조작은 여기로 들어온다. 빈 글이면 성공 ----------
+export function command(G, p, cmd) {
+  const s = G.S[p]; if (!cmd || typeof cmd !== 'object') return '잘못된 명령입니다'; if (G.over) return '게임이 끝났습니다'; if (!s?.alive) return '멸망한 국가입니다';
+  const mine = id => { const u = G.units.find(x => x.id === id); return u && u.owner === p ? u : null; }, other = o => Number.isInteger(o) && o !== p && G.S[o]?.alive && s.met.has(o);
+  switch (cmd.t) {
+    case 'move': {
+      const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [cmd.unit]).map(mine).filter(Boolean); if (!list.length) return '내 유닛이 아닙니다';
+      if (!Number.isInteger(cmd.to) || cmd.to < 0 || cmd.to >= G.map.terrain.length) return '그곳으로는 갈 수 없습니다';
+      const c = foreignCity(G, p, cmd.to); if (c && G.known[p].has(c.id) && !atWar(G, p, c.owner)) return '전쟁 중이 아닌 국가의 도시에는 들어갈 수 없습니다';
+      // 여럿을 보낼 때는 목적지 둘레로 나눠 세운다. 적을 노릴 때는 모두 그 칸으로 보낸다
+      const enemy = G.fog[p][cmd.to] === 2 && hostileAt(G, p, cmd.to), spots = list.length > 1 && !enemy ? within(G.map, cmd.to, 4) : null; let ok = 0, k = 0;
+      for (const u of list) { let to = cmd.to; if (spots) { while (k < spots.length && G.fog[p][spots[k]] && !canEnter(G, p, u.kind, spots[k])) k++; to = spots[k++] ?? cmd.to; } if (order(G, u, to)) ok++; }
+      return ok ? '' : '그곳으로는 갈 수 없습니다';
     }
-    if (!Number.isInteger(cmd.to) || cmd.to < 0 || cmd.to >= G.map.terrain.length) return '그곳으로는 갈 수 없습니다';
-    // 이동 중이면 지금 가던 칸까지는 마저 간 뒤 새 길로 간다
-    const moving = u.progress > 0 && u.path.length, from = moving ? u.path[0] : u.tile, path = findPath(G, player, from, cmd.to);
-    if (!path.length && from !== cmd.to) return '그곳으로는 갈 수 없습니다';
-    u.path = moving ? [from, ...path] : path; u.goal = cmd.to; return '';
-  }
-  if (cmd.t === 'build' || cmd.t === 'cancel') {
-    const c = G.cities.find(x => x.id === cmd.city); if (!c || c.owner !== player) return '내 도시가 아닙니다';
-    if (cmd.t === 'cancel') { if (!Number.isInteger(cmd.at) || cmd.at < 0 || cmd.at >= c.queue.length) return '취소할 것이 없습니다'; c.queue.splice(cmd.at, 1); if (cmd.at === 0) c.progress = 0; return ''; }
-    if (!KINDS.includes(cmd.kind)) return '만들 수 없습니다'; if (c.queue.length >= MAX_QUEUE) return `생산 예약은 ${MAX_QUEUE}개까지입니다`;
-    c.queue.push(cmd.kind); return '';
+    case 'stop': { for (const id of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [])) { const u = mine(id); if (u) u.path = u.progress > 0 ? u.path.slice(0, 1) : []; } return ''; }
+    case 'found': {
+      const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; if (u.kind !== 'settler') return '개척자만 도시를 세울 수 있습니다'; if (u.progress > 0) return '멈춘 뒤에 세울 수 있습니다';
+      const why = foundProblem(G, p, u.tile); if (why) return why; const names = new Set(G.cities.map(c => c.name)); let name; do name = makeCityName(G.rng); while (names.has(name));
+      G.units.splice(G.units.indexOf(u), 1); addCity(G, p, u.tile, name); indexUnits(G); G.nations.forEach((_, i) => updateFog(G, i)); return '';
+    }
+    case 'build': { const c = cityById(G, cmd.city); if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (c.queue.length >= MAX_QUEUE) return `예약은 ${MAX_QUEUE}개까지입니다`; const why = buildProblem(G, c, cmd.item); if (why) return why; c.queue.push(cmd.item); return ''; }
+    case 'cancel': { const c = cityById(G, cmd.city); if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (!Number.isInteger(cmd.at) || cmd.at < 0 || cmd.at >= c.queue.length) return '취소할 것이 없습니다'; c.queue.splice(cmd.at, 1); if (!cmd.at) c.progress = 0; return ''; }
+    case 'buy': { const c = cityById(G, cmd.city); if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (!c.queue.length) return '먼저 만들 것을 고르세요'; if (itemOf(c.queue[0]).t === 'p') return '과학 계획은 금으로 살 수 없습니다'; const g = buyCost(G, c); if (s.gold < g) return `금이 ${Math.ceil(g - s.gold)} 모자랍니다`; s.gold -= g; c.progress = 1e9; return ''; }
+    case 'research': { const why = techProblem(G, p, cmd.tech); if (why) return why; s.research = cmd.tech; return ''; }
+    case 'gov': { if (!Object.hasOwn(GOVS, cmd.id)) return '없는 제도입니다'; if (s.gov === cmd.id) return '이미 이 제도입니다'; if (s.chaos > 0) return '정치 혼란이 끝난 뒤에 바꿀 수 있습니다'; const why = polProblem(G, p, GOVS[cmd.id]); if (why) return why; s.gov = cmd.id; s.chaos = CHAOS; remod(G, p); G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: ${GOVS[cmd.id].name} 채택`); }); return ''; }
+    case 'policy': { if (!Object.hasOwn(POLICIES, cmd.id)) return '없는 정책입니다'; const d = POLICIES[cmd.id]; if (s.pol[d.kind] === cmd.id) return '이미 시행 중입니다'; const why = polProblem(G, p, d); if (why) return why; const g = 15 + s.era * 25; if (s.gold < g) return `정책을 바꾸려면 금 ${g}이 필요합니다`; s.gold -= g; s.pol[d.kind] = cmd.id; remod(G, p); return ''; }
+    case 'war': { const o = cmd.to; if (!other(o)) return '만난 적 있는 국가에만 할 수 있습니다'; if (atWar(G, p, o)) return '이미 전쟁 중입니다'; if (s.since[o] !== undefined && G.tick - s.since[o] < 90 * SEC) return '평화를 맺은 지 얼마 되지 않았습니다'; declare(G, p, o); return ''; }
+    case 'peace': { const o = cmd.to; if (!other(o) || !atWar(G, p, o)) return '전쟁 중이 아닙니다'; if (s.offers.has(o)) { makePeace(G, p, o); return ''; } G.S[o].offers.add(p); say(G, o, `${G.nations[p].name}에서 평화를 제안했습니다`); return ''; }
+    case 'trade': { const o = cmd.to; if (!other(o)) return '만난 적 있는 국가에만 할 수 있습니다'; if (atWar(G, p, o)) return '전쟁 중에는 교역할 수 없습니다'; if (!has(G, p, 'writing')) return '문자 기술이 필요합니다'; if (s.trade.has(o)) return '이미 교역 중입니다'; if (s.trade.size >= tradeSlots(G, p)) return `교역 상대는 지금 ${tradeSlots(G, p)}개국까지입니다`; if (G.S[o].trade.size >= tradeSlots(G, o)) return '상대 국가의 교역 자리가 없습니다'; if (s.tradeOffers.has(o)) { s.tradeOffers.delete(o); s.trade.add(o); G.S[o].trade.add(p); say(G, p, `${G.nations[o].name}: 교역 시작`); say(G, o, `${G.nations[p].name}: 교역 시작`); return ''; } G.S[o].tradeOffers.add(p); say(G, o, `${G.nations[p].name}에서 교역을 제안했습니다`); return ''; }
+    case 'gift': { const o = cmd.to, g = 25 + s.era * 25; if (!other(o)) return '만난 적 있는 국가에만 할 수 있습니다'; if (s.gold < g) return `금 ${g}이 필요합니다`; s.gold -= g; G.S[o].gold += g; G.S[o].rel[p] = Math.min(100, G.S[o].rel[p] + 12); say(G, o, `${G.nations[p].name}에서 금 ${g}을 선물했습니다`); return ''; }
+    case 'vote': { if (!G.vote) return '투표 중이 아닙니다'; if (!Number.isInteger(cmd.to) || !G.S[cmd.to]?.alive) return '투표할 수 없습니다'; s.vote = cmd.to; return ''; }
+    case 'upgrade': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; const why = upgradeProblem(G, u); if (why) return why; s.gold -= upgradeCost(u); u.kind = UNITS[u.kind].up; return ''; }
+    case 'disband': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; kill(G, u); return ''; }
   }
   return '잘못된 명령입니다';
 }
-export function step(G) {
-  G.tick++; const dirty = new Set();
-  for (const u of G.units) {
-    if (!u.path.length) continue;
-    const next = u.path[0];
-    if (!isPassable(G.map, next)) { u.progress = 0; u.path = findPath(G, u.owner, u.tile, u.goal); continue; } // 안개 속 장애물을 만났다
-    u.progress += TICK * UNITS[u.kind].speed / moveCost(G.map, u.tile, next);
-    if (u.progress >= 1) { u.tile = next; u.path.shift(); u.progress = 0; dirty.add(u.owner); }
+export const upgradeCost = u => Math.round((UNITS[UNITS[u.kind].up].cost - UNITS[u.kind].cost) * 1.1 + 10);
+export function upgradeProblem(G, u) { const up = UNITS[u.kind].up, s = G.S[u.owner]; if (!up) return '더 개량할 수 없습니다'; if (!has(G, u.owner, UNITS[up].tech)) return `${TECH[UNITS[up].tech].name} 기술이 필요합니다`; if (G.owner[u.tile] !== u.owner) return '내 영토 안에서만 개량할 수 있습니다'; if (!hasResource(G, u.owner, UNITS[up].res)) return `${RESOURCES.find(r => r?.key === UNITS[up].res).name} 자원이 필요합니다`; if (s.gold < upgradeCost(u)) return `금 ${upgradeCost(u)}이 필요합니다`; return ''; }
+function order(G, u, to) {
+  // 이동 중이면 지금 가던 칸까지는 마저 간 뒤 새 길로 간다
+  const moving = u.progress > 0 && u.path.length, from = moving ? u.path[0] : u.tile, path = findPath(G, u.owner, u.kind, from, to); if (!path.length && from !== to) return false;
+  u.path = moving ? [from, ...path] : path; u.goal = to; return true;
+}
+function declare(G, a, b) {
+  for (const [x, y] of [[a, b], [b, a]]) { const s = G.S[x]; s.war.add(y); s.trade.delete(y); s.offers.delete(y); s.tradeOffers.delete(y); s.since[y] = G.tick; s.met.add(y); }
+  G.S[b].rel[a] = Math.min(G.S[b].rel[a], -50); G.nations.forEach((_, i) => { if (i === a || i === b) return; if (G.S[i].met.has(a)) G.S[i].rel[a] = Math.max(-100, G.S[i].rel[a] - 8); if (G.S[i].met.has(a) || G.S[i].met.has(b)) say(G, i, `${G.nations[a].name}, ${G.nations[b].name} 전쟁 시작`); });
+  say(G, b, `⚔ ${G.nations[a].name}에서 전쟁을 선포했습니다`); say(G, a, `⚔ ${G.nations[b].name}에 전쟁을 선포했습니다`);
+}
+function makePeace(G, a, b) { for (const [x, y] of [[a, b], [b, a]]) { const s = G.S[x]; s.war.delete(y); s.offers.delete(y); s.since[y] = G.tick; s.rel[y] = Math.max(s.rel[y], -25); say(G, x, `${G.nations[y].name}: 평화 조약 체결`); } }
+
+// ---------- 전투 ----------
+function kill(G, u) { u.hp = 0; const i = G.units.indexOf(u); if (i >= 0) G.units.splice(i, 1); const l = G.at.get(u.tile), k = l ? l.indexOf(u) : -1; if (k >= 0) l.splice(k, 1); }
+export function defense(G, u) {
+  const d = UNITS[u.kind], { map } = G; let v = (d.str || 2) * (d.range ? 0.65 : 1) * fx(G, u.owner, 'atk'); if (!d.dom && isWater(map, u.tile)) return v * 0.45;
+  if (!d.dom) v *= 1 + (map.relief[u.tile] === 1 ? 0.25 : 0) + (map.feature[u.tile] ? 0.2 : 0) + (!u.path.length ? 0.1 : 0); return v;
+}
+const hurt = (G, a, d) => Math.min(60, Math.max(2, 11 * Math.pow(a / d, 1.3))) * G.rng.range(0.88, 1.12);
+function strike(G, u, foe) {
+  const d = UNITS[u.kind], str = d.str * fx(G, u.owner, 'atk') * (0.55 + 0.45 * u.hp / 100) * (!d.dom && isWater(G.map, u.tile) ? 0.4 : 1); u.last = G.tick; foe.last = G.tick; u.cd = 2 * SEC;
+  G.fx.push([G.tick, u.tile, foe.tile, d.range ? (d.tech && TECH[d.tech].era >= 4 ? 2 : 1) : TECH[d.tech]?.era >= 4 ? 3 : 0]);
+  if (foe.pop !== undefined) { // 도시
+    foe.hp -= hurt(G, str * (d.siege ?? (d.range ? 0.6 : 0.8)), cityStr(G, foe)); if (foe.hp > 0) return; foe.hp = 1; if (!d.range && !d.dom) capture(G, u, foe);
+  } else {
+    foe.hp -= hurt(G, str, defense(G, foe)); if (foe.hp <= 0) { kill(G, foe); say(G, foe.owner, `${UNITS[foe.kind].name} 부대를 잃었습니다`); }
+    if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).slice()) if (o !== foe && atWar(G, u.owner, o.owner)) { o.hp -= hurt(G, str * 0.5, defense(G, o)); if (o.hp <= 0) kill(G, o); }
+  }
+}
+function capture(G, u, c) {
+  const from = c.owner, p = u.owner; for (const o of (G.at.get(c.tile) ?? []).slice()) if (o.owner !== p) kill(G, o);
+  for (const t of c.territory) if (G.owner[t] === from) G.owner[t] = p; c.owner = p; c.pop = Math.max(1, Math.ceil(c.pop / 2)); c.queue = []; c.progress = 0; c.food = 0; c.hp = Math.round(cityMax(c) * 0.35); c.last = G.tick; c.b = c.b.filter(b => b !== 'walls' && b !== 'bunker'); 
+  u.tile = c.tile; u.path = []; u.progress = 0; spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => { updateFog(G, i); }); sayAll(G, `${G.nations[p].name}, ${G.nations[from].name}의 ${c.name} 점령`);
+  if (!citiesOf(G, from).length) fall(G, from, p);
+}
+function fall(G, p, by) {
+  const s = G.S[p]; s.alive = false; for (const u of G.units.filter(u => u.owner === p)) kill(G, u); G.S.forEach((o, i) => { o.war.delete(p); o.offers.delete(p); o.trade.delete(p); o.tradeOffers.delete(p); if (o.vote === p) o.vote = null; }); s.war.clear(); s.trade.clear();
+  sayAll(G, `${G.nations[p].full} 멸망`);
+}
+function fight(G) {
+  for (const u of G.units.slice()) {
+    if (u.hp <= 0) continue; if (u.cd > 0) { u.cd--; continue; } const s = G.S[u.owner], d = UNITS[u.kind]; if (!s.war.size || !d.str) { if (u.hp < 100 && G.tick - u.last > 6 * SEC && G.tick % SEC === u.id % SEC) u.hp = Math.min(100, u.hp + (G.owner[u.tile] === u.owner ? 1.5 : 0.5) * fx(G, u.owner, 'heal')); continue; }
+    let foe = null, best = -1; const aim = u.path.length ? u.goal : -1;
+    for (const t of within(G.map, u.tile, d.range ?? 1)) {
+      if (G.fog[u.owner][t] !== 2) continue; const c = G.cityAt.get(t), melee = !d.range;
+      if (c && atWar(G, u.owner, c.owner)) { const v = 40 + (t === aim ? 100 : 0) + (d.siege ? 50 : 0); if (v > best) { best = v; foe = c; } continue; }
+      for (const o of G.at.get(t) ?? []) if (o.hp > 0 && atWar(G, u.owner, o.owner)) { const od = UNITS[o.kind].dom; if (melee && od === 'air') continue; if (melee && (d.dom === 'sea' ? !isWater(G.map, t) : isWater(G.map, t) && !isWater(G.map, u.tile))) continue; const v = 60 - o.hp / 5 + (t === aim ? 100 : 0) + (o.kind === 'settler' ? -20 : 0); if (v > best) { best = v; foe = o; } }
+    }
+    if (foe) strike(G, u, foe);
+    else if (u.hp < 100 && G.tick - u.last > 6 * SEC && G.tick % SEC === u.id % SEC) u.hp = Math.min(100, u.hp + (G.owner[u.tile] === u.owner ? 1.5 : 0.5) * fx(G, u.owner, 'heal'));
   }
   for (const c of G.cities) {
-    if (!c.queue.length) continue;
-    c.progress += cityRate(G, c) * TICK; const kind = c.queue[0];
-    if (c.progress >= unitCost(G, c.owner, kind)) {
-      const spot = neighbors(G.map, c.tile).filter(t => isPassable(G.map, t)).sort((a, b) => crowd(G, a) - crowd(G, b))[0] ?? c.tile;
-      addUnit(G, kind, c.owner, spot); c.queue.shift(); c.progress = 0; dirty.add(c.owner); G.events[c.owner].push(`${c.name}: ${UNITS[kind].name} 완성`);
-    }
+    if (c.cd > 0) { c.cd--; continue; } if (!G.S[c.owner].war.size) continue;
+    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && atWar(G, c.owner, x.owner)); if (!o) continue; c.cd = 2.5 * SEC; o.last = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)); if (o.hp <= 0) { kill(G, o); say(G, o.owner, `${UNITS[o.kind].name} 부대를 잃었습니다`); } break; }
   }
-  for (const p of dirty) updateFog(G, p);
-  return dirty;
-}
-const crowd = (G, t) => G.units.reduce((s, u) => s + (u.tile === t), 0);
-function updateAll(G) { G.nations.forEach((_, i) => updateFog(G, i)); }
-// 0 미탐사, 1 탐사했지만 지금은 안 보임, 2 보임
-export function updateFog(G, player) {
-  const fog = G.fog[player]; for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
-  const see = (tile, r) => { for (const t of within(G.map, tile, r + (G.map.relief[tile] === 1 ? 1 : 0))) fog[t] = 2; };
-  for (const c of G.cities) if (c.owner === player) see(c.tile, 3);
-  for (const u of G.units) if (u.owner === player) see(u.tile, UNITS[u.kind].sight);
-  const known = G.known[player];
-  for (const c of G.cities) if (!known.has(c.id) && fog[c.tile] === 2) { known.add(c.id); G.knownRev[player]++; }
 }
 
-// ---------- 방장 → 참가자 상태 전달: 그 국가가 볼 수 있는 것만 보낸다 ----------
-export function snapshotFor(G, player, sentRev) {
-  const fog = G.fog[player], s = { t: 's', k: G.tick, r: G.knownRev[player] };
-  s.u = G.units.filter(u => u.owner === player || fog[u.tile] === 2).map(u => [u.id, KINDS.indexOf(u.kind), u.owner, u.tile, Math.round(u.progress * 1000), u.owner === player ? u.path : u.progress ? u.path.slice(0, 1) : []]);
-  s.p = G.cities.filter(c => c.owner === player).map(c => [c.id, c.queue, Math.round(c.progress * 100) / 100]);
-  if (sentRev !== s.r) s.c = G.cities.filter(c => G.known[player].has(c.id)).map(c => ({ id: c.id, owner: c.owner, tile: c.tile, name: c.name, capital: c.capital, territory: c.territory }));
-  return s;
+// ---------- 진행 ----------
+export function step(G) {
+  if (G.over) return new Set(); G.tick++; const dirty = new Set(); indexUnits(G);
+  for (const u of G.units) {
+    if (!u.path.length) continue; const next = u.path[0];
+    if (!canEnter(G, u.owner, u.kind, next) || (foreignCity(G, u.owner, next) && UNITS[u.kind].dom !== 'air' && !atWar(G, u.owner, G.cityAt.get(next).owner))) { u.progress = 0; u.path = next === u.goal ? [] : findPath(G, u.owner, u.kind, u.tile, u.goal); if (u.path[0] === next) u.path = []; continue; }
+    const d = UNITS[u.kind];
+    if (G.S[u.owner].war.size && d.dom !== 'air') { if (hostileAt(G, u.owner, next)) { u.progress = 0; if (!d.str) u.path = []; continue; } if (d.range && G.tick - u.last < 3 * SEC && G.cityAt.get(u.goal) && distance(G.map, u.tile, u.goal) <= d.range) { u.progress = 0; u.path = []; continue; } } // 적이 막고 있으면 싸운다
+    u.progress += TICK * d.speed * G.speed ** 0.5 * 0.85 / moveCost(G, u.kind, u.tile, next);
+    if (u.progress >= 1) { u.tile = next; u.path.shift(); u.progress = 0; dirty.add(u.owner); }
+  }
+  if (dirty.size) indexUnits(G);
+  fight(G);
+  for (const c of G.cities) {
+    if (!c.queue.length) continue; const key = c.queue[0]; c.progress += itemRate(G, c, key) * TICK;
+    if (c.progress >= itemCost(G, c.owner, key)) { if (itemOf(key).id === 'settler' && c.pop < 2) { c.progress = itemCost(G, c.owner, key) - 0.01; continue; } c.queue.shift(); c.progress = 0; finish(G, c, key); dirty.add(c.owner); }
+  }
+  for (let p = 0; p < G.nations.length; p++) if ((G.tick + p) % SEC === 0) economy(G, p);
+  for (const p of dirty) if (G.S[p].alive) updateFog(G, p);
+  if (G.tick % SEC === 0) { council(G); check(G); while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); }
+  return dirty;
 }
-export function applySnapshot(G, me, s) {
-  const old = new Map(G.units.map(u => [u.id, u]));
-  G.units = s.u.map(([id, k, owner, tile, prog, path]) => {
-    const u = { id, kind: KINDS[k], owner, tile, path, progress: prog / 1000 }, o = old.get(id);
-    if (o && path.length && o.tile === tile && o.path[0] === path[0] && Math.abs(o.progress - u.progress) < 0.35) u.progress = o.progress + (u.progress - o.progress) * 0.3; // 부드럽게 맞춘다
-    return u;
-  });
-  if (s.c) { const q = new Map(G.cities.map(c => [c.id, c])); G.cities = s.c.map(c => ({ ...c, queue: q.get(c.id)?.queue ?? [], progress: q.get(c.id)?.progress ?? 0 })); G.owner.fill(-1); for (const c of G.cities) for (const t of c.territory) G.owner[t] = c.owner; G.known[me] = new Set(G.cities.map(c => c.id)); G.cityRev++; G.knownRev[me] = s.r; }
-  for (const [id, queue, progress] of s.p) { const c = G.cities.find(x => x.id === id); if (c) { c.queue = queue; c.progress = progress; } }
-  G.tick = s.k; updateFog(G, me);
+// 국제 회의: 세계대전 시대부터 정기적으로 지도국을 뽑는다. 전체 표의 과반을 얻으면 외교 승리
+function council(G) {
+  const live = G.S.map((_, i) => i).filter(i => G.S[i].alive);
+  if (!G.vote) { if (!G.nextVote) { if (live.filter(i => G.S[i].era >= VOTE_ERA).length >= Math.max(2, live.length / 3)) { G.nextVote = G.tick + 60 * SEC; sayAll(G, '국제 회의가 열립니다. 1분 뒤 첫 투표를 합니다'); } } else if (G.tick >= G.nextVote) { G.vote = { end: G.tick + 40 * SEC }; G.S.forEach(s => { s.vote = null; }); sayAll(G, '국제 회의 투표가 시작됐습니다'); } return; }
+  if (G.tick < G.vote.end) return; const n = G.nations.map(() => 0); let cast = 0; for (const i of live) if (G.S[i].vote !== null) { n[G.S[i].vote]++; cast++; }
+  G.vote = null; G.votes++; G.nextVote = G.tick + VOTE_EVERY * SEC; const top = Math.max(...n), who = n.indexOf(top); if (!cast) return; sayAll(G, `투표 결과: ${G.nations[who].name} ${top}표 (과반 ${Math.floor(live.length / 2) + 1}표)`); const won = live.length > 2 && top > live.length / 2; if (won && G.leader === who) win(G, who, 'diplomacy'); else { G.leader = won ? who : null; if (won) sayAll(G, `${G.nations[who].name}: 다음 투표에서도 과반이면 외교 승리`); }
 }
-// 참가자 화면: 다음 상태가 올 때까지 움직임을 이어서 그린다
-export function coast(G, me, dt) {
-  for (const u of G.units) if (u.path.length && isPassable(G.map, u.path[0])) u.progress = Math.min(0.999, u.progress + dt * UNITS[u.kind].speed / moveCost(G.map, u.tile, u.path[0]));
-  for (const c of G.cities) if (c.owner === me && c.queue.length) c.progress = Math.min(unitCost(G, me, c.queue[0]), c.progress + cityRate(G, c) * dt);
+function check(G) {
+  const live = G.S.map((_, i) => i).filter(i => G.S[i].alive); if (live.length === 1) return win(G, live[0], 'conquest');
+  const caps = G.cities.filter(c => c.capital); for (const p of live) if (caps.filter(c => c.owner === p).length > G.nations.length * 0.6) return win(G, p, 'conquest');
+  for (const p of live) if (G.S[p].cul >= CULTURE_GOAL && live.every(o => o === p || G.S[p].cul >= G.S[o].cul * 1.15)) return win(G, p, 'culture');
 }
+// 0 미탐사, 1 탐사했지만 지금은 안 보임, 2 보임
+export function updateFog(G, p) {
+  const fog = G.fog[p]; for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
+  const see = (tile, r) => { for (const t of within(G.map, tile, r + (G.map.relief[tile] === 1 ? 1 : 0))) fog[t] = 2; };
+  for (const c of G.cities) if (c.owner === p) { see(c.tile, 3); if (c.pop >= 9) see(c.tile, 4); }
+  for (const u of G.units) if (u.owner === p) see(u.tile, UNITS[u.kind].sight);
+  const known = G.known[p], met = G.S?.[p]?.met, greet = o => { if (o !== p && !met.has(o) && !G.guest) { met.add(o); G.S[o].met.add(p); say(G, p, `${G.nations[o].full}을 만났습니다`.replace(/([가-힣])을/, (m, ch) => ch + ((ch.charCodeAt(0) - 44032) % 28 ? '을' : '를'))); G.knownRev[p]++; G.knownRev[o]++; } };
+  for (const c of G.cities) if (fog[c.tile] === 2) { if (!known.has(c.id)) { known.add(c.id); G.knownRev[p]++; } if (met) greet(c.owner); }
+  if (met) for (const u of G.units) if (u.owner !== p && fog[u.tile] === 2) greet(u.owner);
+}
+export { KINDS };

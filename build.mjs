@@ -2,5 +2,5 @@
 import { build } from 'esbuild'; import { readFileSync, writeFileSync } from 'node:fs';
 const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife', write: false, target: 'es2022', charset: 'utf8' });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-const html = readFileSync('src/shell.html', 'utf8').replace('__SCRIPT__', () => js);
+const html = readFileSync('src/shell.html', 'utf8').replace('__FONT__', () => readFileSync('src/title-font.css', 'utf8')).replace('__SCRIPT__', () => js);
 writeFileSync('index.html', html); console.log('index.html', (html.length / 1024).toFixed(0) + ' KB');
