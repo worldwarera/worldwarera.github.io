@@ -25,7 +25,7 @@ export function createGame(opts) {
   indexUnits(G); nations.forEach((_, i) => updateFog(G, i));
   return G;
 }
-function addUnit(G, kind, owner, tile) { const u = { id: G.nextId++, kind, owner, tile, path: [], progress: 0, hp: 100, cd: 0, last: -9999 }; G.units.push(u); return u; }
+export function addUnit(G, kind, owner, tile) { const u = { id: G.nextId++, kind, owner, tile, path: [], progress: 0, hp: 100, cd: 0, last: -9999 }; G.units.push(u); return u; }
 function addCity(G, owner, tile, name, capital = false) {
   const c = { id: G.nextId++, owner, home: owner, tile, name, capital, territory: [], queue: [], progress: 0, pop: capital ? 2 : 1, food: 0, hp: 260, cd: 0, last: -9999, b: [], y: null };
   G.cities.push(c); spread(G, c); recalc(G, c); return c;

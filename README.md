@@ -16,6 +16,7 @@
 | `src/net.js` | PeerJS 온라인. 방장 브라우저가 판정 |
 | `src/flags.js` | 국기 도안(화면과 3D 공용) |
 | `src/view.js`, `src/models.js`, `src/portrait.js` | 3D 화면, 모형, 유닛 그림 |
+| `src/tutorial.js` | 튜토리얼 연습 게임과 단계별 안내 |
 | `src/ui.js`, `src/shell.html` | 화면 단추와 글, 모양 |
 | `src/main.js` | 메뉴, 대기실, 조작 |
 
