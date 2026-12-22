@@ -1,11 +1,11 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog } from '../src/sim.js';
+import { createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { snapshotFor, applySnapshot } from '../src/sync.js';
-import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { peaceTerms } from '../src/diplomacy.js';
+import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { peaceTerms, occupied, bind, setFree } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js';
 import { ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
-import { generateMap, isPassable, startScore, SIZES, TYPES } from '../src/mapgen.js';
-import { center, tileAt, distance, neighbors, neighbor, cornerOffset } from '../src/hex.js';
+import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
+import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
 import { runAI } from '../src/ai.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 test('육각 좌표 왕복과 방향', () => {
@@ -149,4 +149,34 @@ test('동맹, 보호국, 식민지, 독립', () => {
   assert.equal(command(G, 3, { t: 'war', to: 2 }), ''); assert.ok(atWar(G, 0, 3)); assert.notEqual(command(G, 2, { t: 'independ' }), ''); G.S[2].unrest = 80; assert.equal(command(G, 2, { t: 'independ' }), ''); assert.equal(G.S[2].lord, -1); assert.ok(atWar(G, 0, 2));
   // 멸망한 국가의 도시를 되돌려 식민지로
   const c = G.cities[4]; G.S[4].alive = false; c.owner = 0; for (const t of c.territory) G.owner[t] = 0; assert.equal(command(G, 0, { t: 'restore', city: c.id }), ''); assert.ok(G.S[4].alive); assert.equal(c.owner, 4); assert.equal(G.S[4].lord, 0);
+});
+test('개척자는 인구가 줄어도 끝까지 만들어지고, 바로 완성해도 나온다', () => {
+  const G = createGame(opt('settle')), c = G.cities[0], n = () => G.units.filter(u => u.owner === 0 && u.kind === 'settler').length, had = n(); c.pop = 2; assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'u:settler' }), ''); assert.notEqual(command(G, 0, { t: 'build', city: c.id, item: 'u:settler' }), '');
+  c.pop = 1; G.S[0].gold = 999; assert.equal(command(G, 0, { t: 'buy', city: c.id }), ''); run(G, 1); assert.equal(n(), had + 1); assert.equal(c.pop, 1);
+});
+test('내 도시로 보낸 유닛은 모두 들어가고, 집결지로 모두 모인다', () => {
+  const G = createGame(opt('group')), c = G.cities[0], near = within(G.map, c.tile, 2).filter(t => t !== c.tile && isPassable(G.map, t)), ids = []; for (let i = 0; i < 5; i++) ids.push(addUnit(G, 'warrior', 0, near[i % near.length]).id); addUnit(G, 'scout', 0, near[0]); updateFog(G, 0);
+  const of = () => G.units.filter(u => ids.includes(u.id)); assert.equal(command(G, 0, { t: 'move', units: ids, to: c.tile }), ''); run(G, 25); assert.ok(of().every(u => u.tile === c.tile));
+  assert.equal(command(G, 0, { t: 'gather', to: near[1], keep: true }), ''); run(G, 25); assert.ok(of().every(u => u.tile === near[1])); assert.equal(G.S[0].rally, near[1]); c.queue = ['u:warrior']; c.progress = 1e9; run(G, 25); assert.ok(G.units.filter(u => u.owner === 0 && u.kind === 'warrior').every(u => u.tile === near[1])); command(G, 0, { t: 'gather', to: -1 }); assert.equal(G.S[0].rally, -1);
+});
+test('항구: 영토에 바다가 있으면 짓고, 항구가 있어야 유닛이 바다를 건넌다', () => {
+  const G = createGame({ seed: 'port', size: 'normal', type: 'isles', players: 8 }), c = G.cities[0], sea = G.map.terrain.findIndex((t, i) => t === T.COAST && G.owner[i] < 0); grant(G, 0, 3); c.territory = c.territory.filter(t => !isWater(G.map, t)); assert.match(buildProblem(G, c, 'b:harbor'), /바다/); c.territory.push(sea); assert.equal(buildProblem(G, c, 'b:harbor'), '');
+  assert.ok(!canEnter(G, 0, 'warrior', sea)); c.b.push('harbor'); run(G, 1); assert.ok(canEnter(G, 0, 'warrior', sea)); assert.equal(buildProblem(G, c, 'u:galley'), ''); c.queue = ['u:galley']; c.progress = 1e9; run(G, 0.2); assert.equal(G.map.terrain[G.units.find(u => u.kind === 'galley').tile], T.COAST);
+});
+test('잠긴 기술을 고르면 필요한 기술부터 차례로 연구한다', () => {
+  const G = createGame(opt('path')), s = G.S[0]; grant(G, 0, 0); s.era = 1; s.techs = new Set(TECHS.filter(t => t.era === 0).map(t => t.id)); const far = TECHS.find(t => t.era === 1 && t.req.some(r => !s.techs.has(r))) ?? TECHS.filter(t => t.era === 2).find(() => (s.era = 2)); const path = techPath(G, 0, far.id); assert.ok(path.length > 1);
+  assert.equal(command(G, 0, { t: 'research', tech: far.id }), ''); for (const t of path) { assert.equal(s.research, t); s.sci = 1e9; run(G, 1); assert.ok(s.techs.has(t)); s.sci = 0; } assert.ok(!s.goal); assert.notEqual(command(G, 0, { t: 'research', tech: TECHS.find(t => t.era === 7).id }), '');
+});
+test('조건 없는 평화는 점령지를 돌려주고, 영토 할양은 그대로 둔다', () => {
+  for (const back of [true, false]) { const G = createGame(opt('back')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); command(G, 0, { t: 'war', to: 1 }); const home = G.cities.find(c => c.owner === 1), c = { ...structuredClone({ ...home, y: undefined }), id: 9999, capital: false, tile: home.territory[1], territory: [home.territory[1]], y: { ...home.y } }; home.territory = home.territory.filter(t => t !== c.tile); G.cities.push(c); run(G, 0.1); transferCity(G, c, 0); c.was = 1; assert.equal(occupied(G, 0, 1).length, 1);
+    assert.match(peaceTerms(G, { from: 0, to: 1, pact: back ? ['peace', 'back'] : ['peace'] }, 0).join(), back ? /돌려줍니다/ : /할양/); assert.equal(command(G, 0, { t: 'offer', to: 1, pact: back ? ['peace', 'back'] : ['peace'] }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.equal(c.owner, back ? 1 : 0); assert.equal(c.was, undefined); assert.ok(!atWar(G, 0, 1)); }
+});
+test('식민지는 이름, 색, 국기가 바뀌고 독립하면 돌아온다. 속한 국가도 활동할 수 있다', () => {
+  const G = createGame(opt('dress')), n = G.nations[1], was = { ...n }, L = G.nations[0]; G.S.forEach((s, i) => { grant(G, i, 5); s.gold = 5000; G.S.forEach((_, j) => i !== j && s.met.add(j)); }); bind(G, 0, 1, 'protect'); assert.equal(n.name, was.name); assert.equal(n.color, was.color); assert.ok(n.band);
+  bind(G, 0, 1, 'colony'); assert.equal(n.name, `${L.name}령 ${was.name}`); assert.equal(n.color, L.color); assert.ok(n.canton); assert.ok(flagSvg(n).includes(was.color)); const u = G.S[1].unrest; assert.equal(command(G, 1, { t: 'agitate' }), ''); assert.ok(G.S[1].unrest > u); assert.notEqual(command(G, 1, { t: 'agitate' }), ''); assert.equal(command(G, 2, { t: 'stir', to: 1 }), '');
+  assert.equal(command(G, 1, { t: 'offer', to: 0, pact: ['raise'] }), ''); assert.equal(command(G, 0, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.equal(G.S[1].tie, 'protect'); assert.equal(n.name, was.name); setFree(G, 1); assert.equal(n.color, was.color); assert.ok(!n.band);
+});
+test('전쟁, 시대, 외교 반응은 따로 알린다', () => {
+  const G = createGame(opt('news')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); G.events.forEach(e => e.length = 0); command(G, 0, { t: 'war', to: 1 }); for (const p of [0, 1]) assert.ok(G.events[p].some(e => e.k === 'war')); assert.ok(!G.events[2].some(e => e.k === 'war'));
+  command(G, 2, { t: 'offer', to: 3, pact: ['route'] }); command(G, 3, { t: 'answer', id: G.offers.at(-1).id }); const r = G.events[2].find(e => e.k === 'react'); assert.equal(r.mood, 'no'); assert.equal(r.o, 3); assert.ok(r.about);
 });

@@ -26,6 +26,15 @@ function word(rng, tails) {
     if (name.length >= 3 && name.length <= 5 && !isReal(name) && !/(.)\1/.test(name)) return name;
   }
 }
+// 종주국이 생기면 겉모습이 바뀐다. 식민지: 'OO령' 이름, 종주국 색, 국기 왼쪽 위에 종주국 국기. 보호국: 이름과 색은 그대로, 국기 아래에 종주국 색 띠
+export function dress(G) {
+  let changed = false; const base = G.nations.map(n => n.base ??= { name: n.name, full: n.full, color: n.color, sub: n.sub, flag: n.flag });
+  G.nations.forEach((n, i) => {
+    const s = G.S[i], lord = s.alive && s.lord >= 0 ? s.lord : -1, sig = lord < 0 ? '' : s.tie + lord; if ((n.sig ?? '') === sig) return; n.sig = sig; changed = true; const b = base[i], L = base[lord], colony = lord >= 0 && s.tie === 'colony';
+    Object.assign(n, { name: colony ? `${L.name}령 ${b.name}` : b.name, full: colony ? `${L.name}령 ${b.name}` : b.full, color: colony ? L.color : b.color, sub: colony ? L.sub : b.sub, cloth: b, canton: colony ? L : null, band: lord >= 0 && !colony ? L : null });
+  });
+  if (changed) { G.dressRev = (G.dressRev ?? 0) + 1; G.cityRev++; } return changed;
+}
 export const makeCityName = rng => word(rng, CITY);
 export function makeNations(rng, count) {
   const heads = new Set(), out = [], flags = rng.shuffle([...Array(FLAG_COUNT).keys()]); // 도안도 서로 겹치지 않게

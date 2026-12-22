@@ -58,7 +58,7 @@ export const BUILDINGS = {
   temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, faith: 2, text: '문화 +3, 신앙 +2' },
   market: { name: '시장', cost: 64, tech: 'currency', gold: 3, goldP: 25, text: '금 +3, +25%' },
   aqueduct: { name: '수도교', cost: 80, tech: 'engineering', cap: 7, text: '최대 인구 +7' },
-  harbor: { name: '항구', cost: 70, tech: 'sailing', sea: 1, coast: true, text: '바다 칸 식량과 금 +1' },
+  harbor: { name: '항구', cost: 70, tech: 'sailing', sea: 1, coast: true, text: '유닛이 바다를 건널 수 있음. 배를 만들고 바다 칸 식량과 금 +1. 영토에 바다가 있어야 함' },
   workshop: { name: '작업장', cost: 90, tech: 'guild', prod: 3, prodP: 20, text: '생산 +3, +20%' },
   monastery: { name: '수도원', cost: 95, tech: 'theology', sci: 3, faith: 3, text: '과학 +3, 신앙 +3' },
   cathedral: { name: '대성당', cost: 120, tech: 'theology', cul: 6, faith: 4, text: '문화 +6, 신앙 +4' },
@@ -131,14 +131,14 @@ const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, S
   writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 과학, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금, 과학, 신앙을 주고받습니다']],
   kingship: [['동맹', '함께 보고 함께 지킵니다. 세 나라까지'], ['항복과 보호국', '전쟁을 끝내며 상대를 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
   ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다'], ['신앙 거래', '협상에서 주고받을 수 있습니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
-  sailing: [['얕은 바다 건너기', '유닛이 배를 타고 가까운 바다를 건넙니다']], navigation: [['먼바다 건너기', '유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 식민지로 삼습니다']],
+  sailing: [['얕은 바다 건너기', '도시에 항구를 지으면 유닛이 배를 타고 가까운 바다를 건넙니다']], navigation: [['먼바다 건너기', '항구가 있으면 유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 식민지로 삼습니다']],
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로
   if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; const w = u.dom === 'sea' ? '바다에서 싸우는 배' : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
   return `${w}. 전투력 ${u.str}${u.range ? `, 사거리 ${u.range}칸` : ''}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
 }
 export function unlockList(id) {
-  const out = [], add = (kind, name, text, pic) => out.push({ kind, name, text, pic }), from = t => Object.entries(t).filter(([, v]) => v.tech === id);
-  for (const [k, u] of from(UNITS)) add('유닛', u.name, role(u), k); for (const [, b] of from(BUILDINGS)) add('건물', b.name, `도시에 짓습니다. ${b.text}`); for (const [name, text] of SPECIAL[id] ?? []) add('새 기능', name, text);
+  const out = [], add = (kind, name, text, pic, res) => out.push({ kind, name, text, pic, res }), from = t => Object.entries(t).filter(([, v]) => v.tech === id);
+  for (const [k, u] of from(UNITS)) add('유닛', u.name, role(u), k, u.res); for (const [, b] of from(BUILDINGS)) add('건물', b.name, `도시에 짓습니다. ${b.text}`); for (const [name, text] of SPECIAL[id] ?? []) add('새 기능', name, text);
   for (const [, g] of from(GOVS)) add('정치 제도', g.name, fxText(g.fx)); for (const [, p] of from(POLICIES)) add(`${POLICY_KINDS[p.kind]} 정책`, p.name, fxText(p.fx)); return out;
 }

@@ -18,13 +18,16 @@ const ART = [
   [['poly', 0, 20, 15, 6, 30, 20]],
 ];
 export const FLAG_COUNT = ART.length;
+const clothSvg = n => `<rect width="30" height="20" fill="${n.color}"/>` + ART[n.flag].map(([k, ...v]) => k === 'circle' ? `<circle cx="${v[0]}" cy="${v[1]}" r="${v[2]}" fill="${n.sub}"/>` : `<polygon points="${v.join(' ')}" fill="${n.sub}"/>`).join('');
+// 식민지는 왼쪽 위에 종주국 국기(canton), 보호국은 아래에 종주국 색 띠(band)
 export function flagSvg(n) {
-  const art = ART[n.flag].map(([k, ...v]) => k === 'circle' ? `<circle cx="${v[0]}" cy="${v[1]}" r="${v[2]}" fill="${n.sub}"/>` : `<polygon points="${v.join(' ')}" fill="${n.sub}"/>`).join('');
-  return `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="${n.color}"/>${art}</svg>`;
+  const c = n.canton, b = n.band;
+  return `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true">${clothSvg(n.cloth ?? n)}${c ? `<rect width="16" height="11" fill="#fff"/><g transform="scale(.5)">${clothSvg(c)}</g>` : ''}${b ? `<rect y="14.5" width="30" height="5.5" fill="#fff"/><rect y="15.5" width="30" height="4.5" fill="${b.color}"/>` : ''}</svg>`;
 }
 export function flagCanvas(n, scale = 8) {
   const c = document.createElement('canvas'); c.width = 30 * scale; c.height = 20 * scale;
-  const g = c.getContext('2d'); g.scale(scale, scale); g.fillStyle = n.color; g.fillRect(0, 0, 30, 20); g.fillStyle = n.sub;
-  for (const [k, ...v] of ART[n.flag]) { g.beginPath(); if (k === 'circle') g.arc(v[0], v[1], v[2], 0, 7); else for (let i = 0; i < v.length; i += 2) g.lineTo(v[i], v[i + 1]); g.fill(); }
+  const g = c.getContext('2d'); g.scale(scale, scale); const box = (color, ...r) => { g.fillStyle = color; g.fillRect(...r); };
+  const cloth = n => { box(n.color, 0, 0, 30, 20); g.fillStyle = n.sub; for (const [k, ...v] of ART[n.flag]) { g.beginPath(); if (k === 'circle') g.arc(v[0], v[1], v[2], 0, 7); else for (let i = 0; i < v.length; i += 2) g.lineTo(v[i], v[i + 1]); g.fill(); } };
+  cloth(n.cloth ?? n); if (n.canton) { box('#fff', 0, 0, 16, 11); g.save(); g.scale(0.5, 0.5); cloth(n.canton); g.restore(); } if (n.band) { box('#fff', 0, 14.5, 30, 5.5); box(n.band.color, 0, 15.5, 30, 4.5); }
   return c;
 }

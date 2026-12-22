@@ -193,10 +193,15 @@ export function createView(canvas, sound) {
   // 깃발은 국가별 도안을 그대로 그린 천. 항상 보는 쪽을 향한다.
   function makeFlag(owner, width, top) {
     let g = geoms.get('flag' + width); if (!g) { g = new THREE.PlaneGeometry(width, width * 2 / 3, 8, 1).translate(width / 2, 0, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) / width * 6) * width * 0.05); geoms.set('flag' + width, g); }
-    const m = new THREE.Mesh(g, flagMats[owner]); m.position.y = top - width / 3; flags.add(m); return m;
+    const m = new THREE.Mesh(g, flagMats[owner]); m.position.y = top - width / 3; m.userData.owner = owner; flags.add(m); return m;
   }
   function buildFlagMaterials() {
     flagMats = G.nations.map(n => { const t = new THREE.CanvasTexture(flagCanvas(n)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return fogged(new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, toneMapped: false })); });
+  }
+  let dressRev = 0;
+  function redress() { // 식민지나 보호국이 되거나 독립하면 깃발, 유닛, 도시, 국경의 색이 바뀐다
+    dressRev = G.dressRev ?? 0; const old = flagMats; buildFlagMaterials(); for (const f of flags) f.material = flagMats[f.userData.owner]; old.forEach(m => { m.map?.dispose(); m.dispose(); });
+    for (const k of [...geoms.keys()]) if (!k.startsWith('flag')) geoms.delete(k); for (const v of unitViews.values()) dropUnit(v); unitViews.clear(); cityRev = -1;
   }
   function hideProps(tile) { // 도시가 들어선 칸의 나무와 자원 모형을 치운다
     if (cleared.has(tile)) return; cleared.add(tile); const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -207,12 +212,12 @@ export function createView(canvas, sound) {
     cityRev = G.cityRev; knownRev = G.knownRev[me]; const alive = new Set(), tiles = G.nations.map(() => []);
     for (const c of G.cities) {
       if (!knows(c)) continue; alive.add(c.id); tiles[c.owner].push(...c.territory); hideProps(c.tile);
-      const era = G.S[c.owner].era, sig = [c.owner, era, Math.min(16, c.pop), c.b, c.r].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
+      const era = G.S[c.owner].era, sig = [c.owner, G.nations[c.owner].color, era, Math.min(16, c.pop), c.b, c.r].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
       const o = center(G.map, c.tile); heights.level(c.tile, era >= 6 ? '#87888a' : era >= 4 ? '#a59a88' : '#b59c70'); const top = groundY(c.tile), sea = [0, 1, 2, 3, 4, 5].filter(k => { const t = neighbor(G.map, c.tile, k); return t >= 0 && isWater(G.map, t); });
       const m = new THREE.Mesh(cityGeometry(c, G.nations[c.owner], era, (x, z) => surf(o.x + x, o.z + z) - top, sea.length ? seaDir(o, c.tile, sea[0]) : null, G.nations[G.religions[c.r]?.p]?.color), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m); cityViews.set(c.id, { m, f, sig });
     }
     for (const [id, v] of cityViews) if (!alive.has(id)) { dropCity(v); cityViews.delete(id); }
-    tiles.forEach((t, i) => { const sig = t.length + ':' + t.reduce((a, x) => (a * 31 + x) | 0, 7), old = borders[i]; if (old?.sig === sig) return; if (old?.m) { root.remove(old.m); old.m.geometry.dispose(); } borders[i] = { sig, m: t.length ? buildBorder(t, G.nations[i].color) : null }; });
+    tiles.forEach((t, i) => { const sig = G.nations[i].color + t.length + ':' + t.reduce((a, x) => (a * 31 + x) | 0, 7), old = borders[i]; if (old?.sig === sig) return; if (old?.m) { root.remove(old.m); old.m.geometry.dispose(); } borders[i] = { sig, m: t.length ? buildBorder(t, G.nations[i].color) : null }; });
     for (const [era, m] of hidden) m.visible = reveal || G.S[me].era >= era;
   }
   const seaDir = (o, tile, k) => { const w = center(G.map, neighbor(G.map, tile, k)); return { dir: Math.atan2(w.z - o.z, w.x - o.x), y: -groundY(tile) }; };
@@ -279,7 +284,7 @@ export function createView(canvas, sound) {
     const { map } = G; fogNow = new Float32Array(map.w * map.h);
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
     U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true });
-    buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
+    dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
     rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
     root.add(hoverRing, pathLine);
@@ -319,6 +324,7 @@ export function createView(canvas, sound) {
     const s = Math.min(48, cam.dist * 1.15), sx = Math.round(cam.x), sz = Math.round(cam.z);
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
+    if (dressRev !== (G.dressRev ?? 0)) redress();
     if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity };
