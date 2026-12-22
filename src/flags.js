@@ -22,12 +22,12 @@ const clothSvg = n => `<rect width="30" height="20" fill="${n.color}"/>` + ART[n
 // 식민지와 보호국은 왼쪽 위에 종주국 국기(canton)를 작게 넣는다
 export function flagSvg(n) {
   const c = n.canton;
-  return `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true">${clothSvg(n.cloth ?? n)}${c ? `<rect width="16" height="11" fill="#fff"/><g transform="scale(.5)">${clothSvg(c)}</g>` : ''}</svg>`;
+  return `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true">${clothSvg(n.cloth ?? n)}${c ? `<g transform="scale(.5)">${clothSvg(c)}</g>` : ''}</svg>`;
 }
 export function flagCanvas(n, scale = 8) {
   const c = document.createElement('canvas'); c.width = 30 * scale; c.height = 20 * scale;
   const g = c.getContext('2d'); g.scale(scale, scale); const box = (color, ...r) => { g.fillStyle = color; g.fillRect(...r); };
   const cloth = n => { box(n.color, 0, 0, 30, 20); g.fillStyle = n.sub; for (const [k, ...v] of ART[n.flag]) { g.beginPath(); if (k === 'circle') g.arc(v[0], v[1], v[2], 0, 7); else for (let i = 0; i < v.length; i += 2) g.lineTo(v[i], v[i + 1]); g.fill(); } };
-  cloth(n.cloth ?? n); if (n.canton) { box('#fff', 0, 0, 16, 11); g.save(); g.scale(0.5, 0.5); cloth(n.canton); g.restore(); }
+  cloth(n.cloth ?? n); if (n.canton) { g.save(); g.scale(0.5, 0.5); cloth(n.canton); g.restore(); }
   return c;
 }

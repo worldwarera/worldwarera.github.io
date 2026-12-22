@@ -20,7 +20,7 @@ const store = (k, v) => { try { if (v === undefined) return localStorage[k] ?? '
 const $ = id => document.getElementById(id), sound = createSound(LEVELS[store('wweSound')] ? +store('wweSound') : 2), view = createView($('scene'), sound);
 // mode: solo 혼자, host 방장(판정 담당), guest 참가자
 let mode = 'solo', room = null, fixed = '', G = null, me = 0, people = [], running = false, city = 0, hover = -1, mouse = null, last = performance.now(), simLast = last, acc = 0, sinceSync = 0, panel = '', armed = '', era = 0, fell = false, sel = [], epoch = 0;
-const keys = new Set(), picked = () => sel.map(id => G.units.find(u => u.id === id)).filter(u => u && u.owner === me);
+const keys = new Set(), picked = () => [...new Set(sel.map(id => G.units.find(u => u.id === id)).map(u => u?.in ? G.units.find(s => s.id === u.in) : u))].filter(u => u && u.owner === me); // 배에 탄 유닛 대신 그 배를 고른 것으로 본다
 
 // ---------- 메뉴 배경: 시대가 서로 다른 AI 국가들이 실제로 겨루는 경기 ----------
 let tutor = null, demo = null, demoAt = 0, demoCity = 0;
@@ -182,7 +182,7 @@ function paint(now) {
   put('top', topHtml(G, me)); if (panel) { put('panelBody', PANELS[panel][1]()); } $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c, unitsAt(c.tile), aiming === c.id)); put('bottom', list.length ? unitsHtml(G, me, list, armed, stack >= 0 ? unitsAt(stack) : []) : idleHtml(G, me));
   const mail = G.offers.filter(x => x.to === me), ask = !tutor && !panel && S.alive && !G.over ? askHtml(G, me, later.has(askKey(G, me))) : ''; $('ask').hidden = !ask; put('ask', ask);
   const spot = c ? c.rally ?? -1 : S.rally; flagAt = spot; $('gather').hidden = !aiming; $('rally').hidden = !(spot >= 0); document.body.classList.toggle('aiming', !!aiming); if (typeof aiming === 'number') put('gatherText', `<b>${esc(G.cities.find(x => x.id === aiming)?.name ?? '')}에서 만든 유닛이 모일 칸을 ${touch ? '누르세요' : '클릭하세요'}</b>`); else if (aiming) put('gatherText', `<b>${gatherers().length ? `고른 유닛 ${gatherers().length}개를` : '싸우는 유닛을 모두'} 모을 칸을 ${touch ? '누르세요' : '클릭하세요'}</b>${gatherers().length ? '' : '<small>새로 만드는 유닛도 그곳으로 모입니다</small>'}`);
-  const alert = mail.length || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
+  const alert = mail.length > 0; $('dipBtn').classList.toggle('alert', !!alert);
   const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop, x.r, taken(G, x)].join()).join('/');
   if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="${x.owner === me ? 'city:' + x.id : 'nat:' + x.owner}" style="--c:${G.nations[x.owner].color}"><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}${G.religions[x.r] ? ' ' + G.religions[x.r].icon : ''}${taken(G, x) ? ' <em>점령지</em>' : ''}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
   const by = new Map(known.map(x => [x.id, x]));
@@ -196,7 +196,7 @@ function paint(now) {
 }
 let flagAt = -1, stack = -1, aiming = false; // aiming이 숫자면 그 번호 도시의 집결지를 고르는 중
 // // 유닛 목록을 띄운 칸, 군대를 모을 곳을 고르는 중인지
-const unitsAt = t => G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === t), gatherers = () => { const l = picked().filter(u => fighter(u.kind)); return l.length > 1 ? l : []; };
+const unitsAt = t => G.units.filter(x => x.owner === me && !x.in && (x.progress > 0.5 ? x.path[0] : x.tile) === t), gatherers = () => { const l = picked().filter(u => fighter(u.kind)); return l.length > 1 ? l : []; };
 let found = null; // 찾아 준 자원의 자리
 function findRes(key) { // 본 적 있는 땅에서 가장 가까운 자원을 보여 주고, 빌려줄 수 있는 국가도 알려 준다
   const r = RESOURCES.find(r => r?.key === key), home = citiesOf(G, me)[0]; if (!home) return; const all = [], { map } = G; for (let i = 0; i < map.resource.length; i++) if (RESOURCES[map.resource[i]]?.key === key && G.fog[me][i] && G.owner[i] !== me) all.push(i);
@@ -269,7 +269,7 @@ function tooltip() {
   const { map } = G, id = hover; tip.hidden = false; let h;
   if (!G.fog[me][id]) h = '<b>미탐사 지역</b>';
   else {
-    const y = tileYield(map, id, G.S[me].era), res = RESOURCES[map.resource[id]], c = G.cities.find(x => x.tile === id && G.known[me].has(x.id)), own = G.owner[id], river = neighbors(map, id).some(n => map.rivers.has(edgeKey(id, n))), us = G.fog[me][id] === 2 ? G.units.filter(u => u.tile === id) : [];
+    const y = tileYield(map, id, G.S[me].era), res = RESOURCES[map.resource[id]], c = G.cities.find(x => x.tile === id && G.known[me].has(x.id)), own = G.owner[id], river = neighbors(map, id).some(n => map.rivers.has(edgeKey(id, n))), us = G.fog[me][id] === 2 ? G.units.filter(u => u.tile === id && (!u.in || u.owner === me)) : [];
     h = `${c ? `<em>${G.nations[c.owner].name}의 ${c.capital ? '수도' : '도시'} ${esc(c.name)}</em>` : own >= 0 && G.S[me].met.has(own) ? `<em>${G.nations[own].name} 영토</em>` : ''}${us.slice(0, 4).map(u => `<span class="u" style="--c:${G.nations[u.owner].color}">${UNITS[u.kind].name} <small>${G.nations[u.owner].name}, 체력 ${Math.ceil(u.hp)}</small></span>`).join('')}<b>${[TERRAIN[map.terrain[id]].name, RELIEF[map.relief[id]], FEATURE[map.feature[id]].name].filter(Boolean).join(' · ')}</b>${river ? '<small>강가</small>' : ''}${res && res.era <= G.S[me].era ? `<div>${res.icon} ${res.name}</div>` : ''}<div class="y">${icon('food')}${y[0]} ${icon('prod')}${y[1]} ${icon('gold')}${y[2]}</div>${map.relief[id] === 2 ? '<small>지나갈 수 없음</small>' : ''}`;
   }
   put('tip', h); tip.style.transform = `translate(${Math.min(mouse.x + 18, innerWidth - 230)}px,${Math.min(mouse.y + 18, innerHeight - 170)}px)`;
@@ -308,24 +308,24 @@ cv.onpointermove = e => {
 cv.onpointercancel = e => { lift(e); clearTimeout(drag?.hold); drag = null; $('box').style.display = 'none'; };
 cv.onpointerup = e => {
   lift(e); clearTimeout(drag?.hold); const d = drag; drag = null; $('box').style.display = 'none'; if (!d || !running) return; paintAt = 0;
-  if (d.box && d.moved >= 5) { const [l, r] = [d.x0, d.x].sort((a, b) => a - b), [t, b] = [d.y0, d.y].sort((a, b) => a - b), got = G.units.filter(u => { if (u.owner !== me) return false; const o = view.unitAt(u.id), p = o && view.project(o.x, o.y + 0.3, o.z); return p && p.x >= l && p.x <= r && p.y >= t && p.y <= b; }), army = got.filter(u => UNITS[u.kind].str && u.kind !== 'scout'); sel = (army.length ? army : got).map(u => u.id); city = 0; boxMode = false; return; }
+  if (d.box && d.moved >= 5) { const [l, r] = [d.x0, d.x].sort((a, b) => a - b), [t, b] = [d.y0, d.y].sort((a, b) => a - b), got = G.units.filter(u => { if (u.owner !== me || u.in) return false; const o = view.unitAt(u.id), p = o && view.project(o.x, o.y + 0.3, o.z); return p && p.x >= l && p.x <= r && p.y >= t && p.y <= b; }), army = got.filter(u => UNITS[u.kind].str && u.kind !== 'scout'); sel = (army.length ? army : got).map(u => u.id); city = 0; boxMode = false; return; }
   if (d.moved >= (d.finger ? 10 : 5)) return; const id = view.pick(e.clientX, e.clientY); if (id < 0) return; sound.play('click'); if (aiming) { if (d.b === 2) aiming = false; else gatherAt(id); return; }
   if (d.b === 2) { if (sel.length) { act({ t: 'move', units: sel, to: id }); mark(id); } return; } if (d.b) return; if (d.finger && !d.box) { tap(id, e.clientX, e.clientY); return; }
-  const here = G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === id);
+  const here = unitsAt(id);
   if (d.box) { const ids = here.map(u => u.id); sel = ids.every(i => sel.includes(i)) ? sel.filter(i => !ids.includes(i)) : [...new Set([...sel, ...ids])]; city = 0; return; }
   pickTile(id); const again = twice.id === id && e.timeStamp - twice.t < 350; twice = again ? { id: -1, t: 0 } : { id, t: e.timeStamp }; if (again) pickAlike();
 }; let twice = { id: -1, t: 0 };
 function pickTile(id) { // 한 번 누르면 그 칸의 유닛을 모두 고른다. 도시는 도시 창에 안의 유닛이 함께 나오고, 다시 누르면 유닛을 모두 고른다
   const here = unitsAt(id), c = G.cities.find(x => x.tile === id && x.owner === me), open = c && !(city === c.id && here.length); city = open ? c.id : 0; sel = open ? [] : here.map(u => u.id); stack = here.length > 1 && !open ? id : -1;
 }
-function pickAlike() { const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); }
+function pickAlike() { const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && !x.in && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); }
 cv.onpointerleave = e => { if (e.pointerType !== 'touch') mouse = null; };
 cv.addEventListener('wheel', e => { e.preventDefault(); if (running) view.cam.tdist *= Math.exp(Math.sign(e.deltaY) * 0.13); }, { passive: false });
 function mark(tile) { const o = center(G.map, tile), p = view.project(o.x, view.groundY(tile), o.z); if (!p) return; const d = document.createElement('i'); d.className = 'ping' + (G.cities.some(c => c.tile === tile && G.S[me].war.has(c.owner)) || G.units.some(u => u.tile === tile && G.S[me].war.has(u.owner)) ? ' foe' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; $('hud').append(d); setTimeout(() => d.remove(), 500); }
 const dragPan = (dx, dy) => { const k = view.cam.dist * 0.72 / innerHeight; pan(-dx * k, -dy * k * 1.28); }; // 땅이 손끝을 그대로 따라오게
 function pan(x, z) { const c = Math.cos(view.cam.tyaw), s = Math.sin(view.cam.tyaw); view.cam.tx += x * c + z * s; view.cam.tz += z * c - x * s; }
-function pickArmy() { stack = -1; sel = G.units.filter(u => u.owner === me && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
-function nextIdle() { stack = -1; const idle = G.units.filter(u => u.owner === me && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
+function pickArmy() { stack = -1; sel = G.units.filter(u => u.owner === me && !u.in && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
+function nextIdle() { stack = -1; const idle = G.units.filter(u => u.owner === me && !u.in && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
 function goHome() { stack = -1; const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { lookCity(c.tile); city = c.id; sel = []; } }
 const DO = { found: () => { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }, army: pickArmy, gather: () => press({ dataset: { ui: 'gather' } }), idle: nextIdle, home: goHome, grid: () => view.toggleGrid() };
 addEventListener('keydown', e => { // 조작키 설정에서 새 키를 기다리는 중이면 그 키는 게임에 쓰지 않는다

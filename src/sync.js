@@ -3,12 +3,12 @@ import { popOf, updateFog, remod, recalc, moveCost, canEnter, score, itemRate, i
 import { spareAll, army } from './diplomacy.js';
 import { dress } from './names.js';
 import { UNITS, KINDS } from './data.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'vote', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'port', 'allyEnd'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'port', 'allyEnd'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
   const fog = G.fog[p], S = G.S[p], rev = G.knownRev[p] + '/' + G.cityRev, s = { t: 's', k: G.tick };
-  s.u = G.units.filter(u => u.owner === p || fog[u.tile] === 2).map(u => [u.id, KINDS.indexOf(u.kind), u.owner, u.tile, Math.round(u.progress * 1000), u.owner === p ? u.path : u.progress ? u.path.slice(0, 1) : [], Math.ceil(u.hp), ...(u.owner === p && u.n ? [u.n, u.r] : [])]);
+  s.u = G.units.filter(u => u.owner === p || !u.in && fog[u.tile] === 2).map(u => [u.id, KINDS.indexOf(u.kind), u.owner, u.tile, Math.round(u.progress * 1000), u.owner === p ? u.path : u.progress ? u.path.slice(0, 1) : [], Math.ceil(u.hp), ...(u.owner === p && (u.n || u.in) ? [u.n ?? 0, u.r ?? -1, u.in || 0] : [])]);
   s.h = G.cities.filter(c => G.known[p].has(c.id) && (c.owner === p || fog[c.tile] === 2)).map(c => [c.id, Math.ceil(c.hp)]);
   s.f = G.fx.filter(f => f[0] > (sent.fx ?? 0) && (fog[f[1]] === 2 || fog[f[2]] === 2)); sent.fx = G.tick;
   if (sent.rev !== rev) { sent.rev = rev; full = true; s.c = G.cities.filter(c => G.known[p].has(c.id)).map(c => [c.id, c.owner, c.home, c.tile, c.name, +c.capital, c.territory, c.pop, c.b, c.r ?? -1, c.was ?? -1]); }
@@ -17,14 +17,14 @@ export function snapshotFor(G, p, sent, full = true) {
     s.m = { gold: r1(S.gold), sci: r1(S.sci), cul: r1(S.cul), faith: r1(S.faith), inc: S.inc, pol: S.pol, techs: [...S.techs], ally: [...S.ally], trade: [...S.trade], since: S.since };
     for (const k of STATES) s.m[k] = S[k];
     s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), +o.ease, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith), o.rel.map(Math.round), popOf(G, i)] : [+o.alive]);
-    s.v = [G.vote, G.nextVote, G.leader ?? null, G.relWin]; s.d = [G.offers.filter(o => o.from === p || o.to === p), G.deals.filter(d => d.a === p || d.b === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
+    s.v = [G.relWin]; s.d = [G.offers.filter(o => o.from === p || o.to === p), G.deals.filter(d => d.a === p || d.b === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
   }
   return s;
 }
 export function applySnapshot(G, me, s) {
   G.guest = true; if (s.g) G.religions = s.g[0]; const old = new Map(G.units.map(u => [u.id, u])), S = G.S[me];
-  G.units = s.u.map(([id, k, owner, tile, prog, path, hp, n, r]) => {
-    const u = { id, kind: KINDS[k], owner, tile, path, progress: prog / 1000, hp, n, r }, o = old.get(id);
+  G.units = s.u.map(([id, k, owner, tile, prog, path, hp, n, r, aboard]) => {
+    const u = { id, kind: KINDS[k], owner, tile, path, progress: prog / 1000, hp, n, r, in: aboard || 0 }, o = old.get(id);
     if (o && path.length && o.tile === tile && o.path[0] === path[0] && Math.abs(o.progress - u.progress) < 0.35) u.progress = o.progress + (u.progress - o.progress) * 0.3; // 부드럽게 맞춘다
     return u;
   });
@@ -37,7 +37,7 @@ export function applySnapshot(G, me, s) {
   }
   const by = new Map(G.cities.map(c => [c.id, c])); for (const [id, hp] of s.h) { const c = by.get(id); if (c) c.hp = hp; }
   if (s.q) for (const [id, queue, progress, food, auto, rally] of s.q) { const c = by.get(id); if (c) { Object.assign(c, { queue, progress, food, auto: auto ?? undefined, rally }); recalc(G, c); } }
-  if (s.d) [G.offers, G.deals] = s.d; if (s.v) [G.vote, G.nextVote, G.leader, G.relWin] = s.v; if (s.g) for (const [id, ...f] of s.g[1]) { const c = by.get(id); if (c) c.f = f; } if (s.o) G.over = s.o;
+  if (s.d) [G.offers, G.deals] = s.d; if (s.v) [G.relWin] = s.v; if (s.g) for (const [id, ...f] of s.g[1]) { const c = by.get(id); if (c) c.f = f; } if (s.o) G.over = s.o;
   G.fx.push(...s.f); G.tick = s.k; while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); updateFog(G, me);
 }
 // 참가자 화면: 다음 상태가 올 때까지 움직임을 이어서 그린다

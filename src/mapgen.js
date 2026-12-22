@@ -18,7 +18,8 @@ export const RESOURCES = [null,
   { key: 'gem', name: '보석', icon: '💎', yield: [0, 0, 3], era: 0 }, { key: 'coal', name: '석탄', icon: '⚫', yield: [0, 2, 0], era: 5 },
   { key: 'oil', name: '석유', icon: '🛢️', yield: [0, 3, 0], era: 6 }];
 const RES = Object.fromEntries(RESOURCES.map((r, i) => r && [r.key, i]).filter(Boolean));
-export const SIZES = { normal: { name: '보통', w: 76, h: 48 }, large: { name: '큼', w: 96, h: 60 }, huge: { name: '매우 큼', w: 116, h: 72 } };
+export const SIZES = { large: { name: '보통', w: 96, h: 60 }, huge: { name: '큼', w: 116, h: 72 }, giant: { name: '매우 큼', w: 136, h: 84 }, titan: { name: '거대', w: 160, h: 100 } };
+const SMALL = { w: 76, h: 48 }; // 튜토리얼과 첫 화면 배경에만 쓰는 작은 땅 ('normal')
 // land: 큰 땅덩이 [가로 위치, 세로 위치, 가로 반지름, 세로 반지름] (-1~1), sea: 바다 비율, isles: 작은 섬 [넓이 1000칸마다 개수, 가장 작은 넓이, 가장 큰 넓이]
 export const TYPES = { isles: '두 대륙과 섬들', trio: '두 대륙, 큰 섬, 작은 섬들', bigisle: '큰 섬 하나와 작은 섬들', archipelago: '여러 섬나라', continents: '두 대륙', pangaea: '하나의 대륙' };
 const PLAN = {
@@ -52,7 +53,7 @@ function components(map, test) {
 export function generateMap({ seed, size = 'large', type = 'pangaea', players = 4 }) {
   // 시작 위치가 나오지 않는 맵은 시드를 조금 바꿔 다시 만든다
   for (let attempt = 0; attempt < 40; attempt++) {
-    const map = build(hashSeed(seed + '#' + size + type + attempt), SIZES[size], type, players);
+    const map = build(hashSeed(seed + '#' + size + type + attempt), SIZES[size] ?? SMALL, type, players);
     if (map) return map;
   }
   throw new Error('맵을 만들지 못했습니다');
