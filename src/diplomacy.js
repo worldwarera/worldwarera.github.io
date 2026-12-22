@@ -15,7 +15,7 @@ const BASE = { pg: 'gold', ps: 'sci', pf: 'faith' };
 export const TIE = { protect: '보호국', colony: '식민지' };
 export const PACTS = { peace: '평화', route: '교역로', ally: '동맹', protect: '상대를 보호국으로', submit: '내가 보호국 되기', colony: '상대를 식민지로', free: '독립 인정', back: '점령한 땅 돌려주기', ease: '조공 낮추기', raise: '식민지를 보호국으로' };
 // 협상에 올리려면 필요한 기술. 정치가 발전할수록 할 수 있는 일이 는다
-export const GATE = { pg: 'currency', ps: 'currency', pf: 'currency', sci: 'writing', faith: 'ritual', res: 'writing', map: 'writing', war: 'kingship', city: 'kingship', route: 'writing', ally: 'kingship', protect: 'kingship', submit: 'kingship', colony: 'navigation', free: 'kingship' };
+export const GATE = { pg: 'currency', res: 'writing', map: 'writing', war: 'kingship', city: 'kingship', route: 'writing', ally: 'kingship', protect: 'kingship', submit: 'kingship', colony: 'navigation', free: 'kingship' };
 const NUM = ['gold', 'sci', 'faith', 'pg', 'ps', 'pf'], NAME = { gold: '금', sci: '과학', faith: '신앙' };
 export const resInfo = key => RESOURCES.find(r => r?.key === key);
 export const army = (G, i) => G.S[i].pow ?? power(G, i); // 참가자 화면에서는 방장이 알려 준 값
@@ -60,8 +60,8 @@ export const brief = (G, x, me) => { const g = sideText(G, x.from === me ? x.wan
 
 // ---------- 제안 ----------
 const int = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
-export function cleanSide(x) {
-  const o = { gold: int(x?.gold, 1e6), sci: int(x?.sci, 1e6), faith: int(x?.faith, 1e6), pg: int(x?.pg, 1e5), ps: int(x?.ps, 1e5), pf: int(x?.pf, 1e5), res: {}, map: !!x?.map, war: Number.isInteger(x?.war) ? x.war : null, city: Number.isInteger(x?.city) ? x.city : null };
+export function cleanSide(x) { // 과학과 신앙은 사고팔 수 없다
+  const o = { gold: int(x?.gold, 1e6), sci: 0, faith: 0, pg: int(x?.pg, 1e5), ps: 0, pf: 0, res: {}, map: !!x?.map, war: Number.isInteger(x?.war) ? x.war : null, city: Number.isInteger(x?.city) ? x.city : null };
   for (const r of RESOURCES) if (r && x?.res && typeof x.res === 'object' && Object.hasOwn(x.res, r.key)) { const n = int(x.res[r.key], 99); if (n) o.res[r.key] = n; } return o;
 }
 export const cleanDeal = d => {
@@ -225,8 +225,8 @@ function sideValue(G, p, o, s, get, x) { // p가 받으면 get
   for (const k in s.res) { const r = resInfo(k), one = sum(r.yield) * 22 * (0.6 + e * 0.4), war = Object.values(UNITS).some(u => u.res === k && has(G, p, u.tech)); v += one * s.res[k] * (get ? 1.3 : 1) * span(x.term) + (war && (get ? !hasAny(G, p, k) : spare(G, p, k) - s.res[k] < 1) ? 70 * e : 0); } return v;
 }
 const hasAny = (G, p, k) => (countRes(G, p)[k] ?? 0) + (G.S[p].imp[k] ?? 0) > 0;
-export function judge(G, p, x) { // p: 제안을 받은 쪽. AI는 과학과 신앙을 사고팔지 않는다
-  const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; if ([x.give, x.want].some(q => q.sci || q.faith || q.ps || q.pf)) return -1e6; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x) + Math.max(-30, rel) * 0.35 * e;
+export function judge(G, p, x) { // p: 제안을 받은 쪽
+  const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x) + Math.max(-30, rel) * 0.35 * e;
   if (P('ease') || P('raise')) { const u = s.lord === o ? null : G.S[o].unrest; if (P('ease')) v += u === null ? 150 * e : e * (-60 + 90 * u / REVOLT[G.S[o].tie] + Math.max(0, rel - 15)); if (P('raise')) v += u === null ? 250 * e : e * (-210 + 240 * u / 70 + Math.max(0, rel - 15)); }
   if (P('peace')) for (const c of occupied(G, p, o)) { const ours = c.was === p || G.S[c.was].lord === p, w = (200 + c.pop * 12) * e; v += P('back') ? ours ? w : -w * 0.8 : ours ? -w * 0.45 : w * 0.45; } // 점령지를 돌려받는지, 내주는지
   if (P('peace')) v += t < 45 ? -300 * e : ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 280) - 1); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; if (P('ally')) v += rel < (x.aterm < 0 || x.aterm > 600 ? 55 : 35) ? -500 * e : (rel - 40) * 5 * e + (ratio > 0.6 ? 40 * e : -40 * e);

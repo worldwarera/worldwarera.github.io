@@ -16,33 +16,33 @@ export const TECHS = [
 export const TECH = Object.fromEntries(TECHS.map((t, i) => [t.id, Object.assign(t, { i })]));
 export const TECH_COST = [30, 130, 460, 1250, 2900, 5000, 8000, 10500];
 
-// 유닛: str 전투력, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
+// 유닛: pack 한 칸에 뭉치는 최대 수(없으면 6), str 전투력, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
 export const UNITS = {
   scout: { name: '정찰병', str: 4, speed: 1.25, sight: 3, cost: 12 },
   settler: { name: '개척자', str: 0, speed: 0.75, sight: 2, cost: 34 },
   warrior: { name: '전사', str: 8, speed: 0.8, sight: 2, cost: 16, up: 'swordsman' },
   archer: { name: '궁수', str: 9, range: 2, speed: 0.8, sight: 2, cost: 24, tech: 'taming', up: 'crossbow' },
   spearman: { name: '창병', str: 13, speed: 0.8, sight: 2, cost: 26, tech: 'bronze', up: 'pikeman' },
-  horseman: { name: '기병', str: 15, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
+  horseman: { name: '기병', pack: 5, str: 15, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
   swordsman: { name: '검병', str: 21, speed: 0.8, sight: 2, cost: 42, tech: 'ironwork', res: 'iron', up: 'musketeer' },
-  catapult: { name: '투석기', str: 14, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
-  galley: { name: '갤리선', hold: 4, str: 19, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
+  catapult: { name: '투석기', pack: 4, str: 14, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
+  galley: { name: '갤리선', pack: 4, hold: 4, str: 19, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
   pikeman: { name: '장창병', str: 28, speed: 0.8, sight: 2, cost: 56, tech: 'feudalism', up: 'musketeer' },
   crossbow: { name: '석궁병', str: 24, range: 2, speed: 0.8, sight: 2, cost: 58, tech: 'machinery', up: 'musketeer' },
-  knight: { name: '기사', str: 36, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
+  knight: { name: '기사', pack: 5, str: 36, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
   musketeer: { name: '머스킷병', str: 42, speed: 0.8, sight: 2, cost: 86, tech: 'gunpowder', up: 'rifleman' },
-  cannon: { name: '대포', str: 32, range: 2, siege: 3, speed: 0.6, sight: 2, cost: 100, tech: 'gunpowder', res: 'iron', up: 'artillery' },
-  frigate: { name: '범선', hold: 6, str: 40, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
+  cannon: { name: '대포', pack: 4, str: 32, range: 2, siege: 3, speed: 0.6, sight: 2, cost: 100, tech: 'gunpowder', res: 'iron', up: 'artillery' },
+  frigate: { name: '범선', pack: 3, hold: 6, str: 40, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
   rifleman: { name: '소총병', str: 58, speed: 0.85, sight: 2, cost: 130, tech: 'rifling', up: 'infantry' },
-  cavalry: { name: '경기병', str: 55, speed: 1.5, sight: 3, cost: 135, tech: 'rifling', res: 'horse', up: 'tank' },
+  cavalry: { name: '경기병', pack: 5, str: 55, speed: 1.5, sight: 3, cost: 135, tech: 'rifling', res: 'horse', up: 'tank' },
   infantry: { name: '보병', str: 78, speed: 0.95, sight: 2, cost: 180, tech: 'massarmy', up: 'mech' },
-  artillery: { name: '야포', str: 62, range: 3, siege: 3, speed: 0.7, sight: 2, cost: 200, tech: 'massarmy', up: 'rocket' },
-  tank: { name: '전차', str: 95, speed: 1.6, sight: 2, cost: 240, tech: 'combustion', res: 'oil', up: 'mbt' },
-  bomber: { name: '폭격기', str: 80, range: 2, siege: 2, speed: 2.6, sight: 4, cost: 250, tech: 'flight', res: 'oil', dom: 'air' },
-  battleship: { name: '전함', hold: 8, str: 95, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
-  mech: { name: '기계화 보병', str: 115, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
-  rocket: { name: '로켓포', str: 95, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
-  mbt: { name: '현대 전차', str: 145, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
+  artillery: { name: '야포', pack: 4, str: 62, range: 3, siege: 3, speed: 0.7, sight: 2, cost: 200, tech: 'massarmy', up: 'rocket' },
+  tank: { name: '전차', pack: 5, str: 95, speed: 1.6, sight: 2, cost: 240, tech: 'combustion', res: 'oil', up: 'mbt' },
+  bomber: { name: '폭격기', pack: 3, str: 80, range: 2, siege: 2, speed: 2.6, sight: 4, cost: 250, tech: 'flight', res: 'oil', dom: 'air' },
+  battleship: { name: '전함', pack: 3, hold: 8, str: 95, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
+  mech: { name: '기계화 보병', pack: 5, str: 115, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
+  rocket: { name: '로켓포', pack: 4, str: 95, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
+  mbt: { name: '현대 전차', pack: 5, str: 145, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
   missionary: { name: '선교사', str: 0, speed: 1.1, sight: 2, cost: 0, tech: 'ritual', faith: true }, // 신앙으로만 부른다
 };
 export const KINDS = Object.keys(UNITS);
@@ -128,9 +128,9 @@ export const CULTURE_GOAL = 80000, SPEEDS = { fast: ['빠름', 1.5], normal: ['�
 
 // 기술 화면에 쓰는 설명: 이 기술로 무엇이 열리고 그것이 무엇을 하는지. pic은 유닛 그림
 const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, SPECIAL = {
-  writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 지도 거래', '협상에서 주고받을 수 있습니다. 과학은 친구끼리만']], currency: [['나눠서 내는 거래', '정한 때마다 금을 주고받습니다']],
+  writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금을 주고받습니다']],
   kingship: [['동맹', '유효기한을 정해 함께 보고 함께 지킵니다. 세 나라까지'], ['보호국', '협박하거나 전쟁에서 항복을 받아 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
-  ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다'], ['신앙 거래', '친구와 협상할 때 주고받을 수 있습니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
+  ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
   sailing: [['얕은 바다 건너기', '도시에 항구를 지으면 유닛이 배를 타고 가까운 바다를 건넙니다'], ['군대 태우기', '배마다 육군을 태우고 바닷가에 내립니다']], navigation: [['먼바다 건너기', '항구가 있으면 유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 협박해 식민지로 삼습니다']],
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로

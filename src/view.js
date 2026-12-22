@@ -247,7 +247,15 @@ export function createView(canvas, sound) {
     const bar = new THREE.Group(); bar.add(new THREE.Mesh(barGeo, barMats[0]), new THREE.Mesh(barGeo, barMats[1])); bar.children[0].scale.set(0.5, 0.055, 1); bar.children[1].position.z = 0.002; bar.children.forEach((x, i) => { x.renderOrder = 6 + i; }); root.add(bar); root.add(m);
     if (old) m.rotation.y = old.m.rotation.y; return { m, f, bar, kit, kind, hp: u.hp, dist: old?.dist ?? 0, go: old?.go ?? 0, atk: old?.atk ?? 99, eng: 0, adv: 0, aim: old?.aim ?? null };
   }
-  function dropUnit(v) { root.remove(v.m, v.bar); if (v.f) flags.delete(v.f); kits.push(v.kit); }
+  const tags = new Map(); // 몇 기가 뭉쳤는지 알려 주는 표. 나라 색 바탕에 ×3처럼 쓴다
+  function tagMat(owner, n) {
+    const color = G.nations[owner].color, key = color + n; let m = tags.get(key); if (m) return m; const cv = document.createElement('canvas'); cv.width = 128; cv.height = 72; const c = cv.getContext('2d');
+    c.fillStyle = '#1a1410'; c.beginPath(); c.roundRect(2, 2, 124, 68, 18); c.fill(); c.fillStyle = color; c.beginPath(); c.roundRect(8, 8, 112, 56, 13); c.fill(); c.font = '900 50px "Black Han Sans", "Arial Black", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 10; c.strokeStyle = '#1a1410'; c.strokeText('×' + n, 64, 39); c.fillStyle = '#fff8e6'; c.fillText('×' + n, 64, 39);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; m = new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false }); tags.set(key, m); disposables.push(t, m); return m;
+  }
+  // 뭉친 유닛의 대형: 앞을 보고 줄지어 선다 [옆, 앞]
+  const FORM = [[], [[0, 0]], [[-0.5, 0], [0.5, 0]], [[0, 0.5], [-0.55, -0.4], [0.55, -0.4]], [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]], [[0, 0], [-0.75, 0.6], [0.75, 0.6], [-0.75, -0.6], [0.75, -0.6]], [[-0.8, 0.5], [0, 0.5], [0.8, 0.5], [-0.8, -0.5], [0, -0.5], [0.8, -0.5]]];
+  function dropUnit(v) { root.remove(v.m, v.bar); if (v.tag) root.remove(v.tag); if (v.f) flags.delete(v.f); kits.push(v.kit); }
 
   // ---------- 전투 ----------
   const barGeo = new THREE.PlaneGeometry(1, 1), barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false })), effects = createEffects(hear);
@@ -327,32 +335,35 @@ export function createView(canvas, sound) {
     if (dressRev !== (G.dressRev ?? 0)) redress();
     if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
-    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity };
+    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
+    for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += u.hp; t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: u.hp, sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
     for (const u of G.units) {
       if (u.in) continue; alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
       const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const old = v; dropUnit(v); v = newUnitView(u, afloat, old); unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
-      const m = v.m; m.visible = seen; v.bar.visible = false; if (!seen) continue;
-      const still = p.dir === null, n = still ? crowd.get(u.tile) ?? 0 : 0; if (still) crowd.set(u.tile, n + 1);
-      const inCity = still && cityTiles.has(u.tile), a = inCity ? Math.PI / 2 + (n % 6) * Math.PI / 3 : n * 2.1 + 0.9, off = inCity ? 0.8 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
+      const m = v.m; m.visible = seen; v.bar.visible = false; if (v.tag) v.tag.visible = false; const team = teams.get(keyOf(u)), nth = team.i++; if (!seen) continue;
+      const still = p.dir === null, inCity = still && cityTiles.has(u.tile), each = inCity || nth === 0; if (still && each) { team.spot = crowd.get(u.tile) ?? 0; crowd.set(u.tile, team.spot + 1); }
+      const n = still ? team.spot : 0, many = inCity ? 1 : team.n, a = inCity ? Math.PI / 2 + (n % 6) * Math.PI / 3 : n * 2.1 + 0.9, off = inCity ? 0.8 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
       if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); v.atk += dt; const shake = v.hit ? Math.sin(v.hit * 70) * 0.035 : 0, dom = UNITS[u.kind].dom, foot = !dom && !afloat, ease = r => 1 - Math.exp(-dt * r);
       if (!still) v.aim = null; v.guard = Math.max(0, (v.guard ?? 0) - dt); const ready = still && v.aim && (v.atk < 3.2 || v.guard > 0), ax = v.aim ? v.aim.x - p.x : 0, az = v.aim ? v.aim.z - p.z : 0, al = Math.hypot(ax, az) || 1; v.eng += ((ready ? 1 : 0) - v.eng) * ease(9);
       v.adv += ((ready && !inCity && foot && al < 2.2 ? REACH(u.kind) : 0) - v.adv) * ease(6); if (v.aim) { v.ux = ax / al; v.uz = az / al; }
-      let x = p.x + Math.cos(a) * off + shake + (v.ux ?? 0) * v.adv, z = p.z + Math.sin(a) * off + (v.uz ?? 0) * v.adv, d = p.dir, bank = 0; if ((off || v.adv > 0.01) && foot) p.y = Math.max(-0.1, surf(x, z));
+      if (nth === 0) team.dir = m.rotation.y; const slot = many > 1 ? FORM[Math.min(6, many)][nth % 6] : FORM[1][0], gap = !foot ? 0.62 : UNITS[u.kind].pack ? 0.52 : 0.42, sx_ = slot[0] * gap, sz_ = slot[1] * gap, fresh = v.fx === undefined, tx = Math.cos(team.dir) * sx_ + Math.sin(team.dir) * sz_, tz = -Math.sin(team.dir) * sx_ + Math.cos(team.dir) * sz_; v.fx = fresh ? tx : v.fx + (tx - v.fx) * ease(6); v.fz = fresh ? tz : v.fz + (tz - v.fz) * ease(6);
+      const cx = p.x + Math.cos(a) * off, cz = p.z + Math.sin(a) * off; let x = cx + v.fx + shake + (v.ux ?? 0) * v.adv, z = cz + v.fz + (v.uz ?? 0) * v.adv, d = p.dir, bank = 0; if ((off || many > 1 || v.adv > 0.01) && foot) p.y = Math.max(-0.1, surf(x, z));
       if (ready) d = Math.atan2(ax, az) - (v.kind === 'frigate' || v.kind === 'galley' ? Math.PI / 2 : 0); // 옆에 대포가 달린 배는 옆구리를 보인다
       if (dom === 'air' && v.aim && v.atk < 2.4) { const w = v.atk / 2.4 * Math.PI * 2, far = al * 0.55, sx = az / al, sz = -ax / al, f = far * (1 - Math.cos(w)), g = Math.sin(w) * far * 0.6, df = Math.sin(w), dg = Math.cos(w) * 0.6; x += ax / al * f + sx * g; z += az / al * f + sz * g; d = Math.atan2(ax / al * df + sx * dg, az / al * df + sz * dg); bank = 0.45; } // 폭격기는 한 바퀴 돌아온다
-      const size = inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size);
+      const size = many > 1 ? dom || afloat ? 1.1 : UNITS[u.kind].pack ? 1.05 : 1.2 : inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size); if (v.f) v.f.visible = many < 2 || nth === 0;
       let lx = 0, lz = 0; const roll = dom === 'sea' || afloat ? 1 : 0; if (foot) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } else if (roll) { lx = Math.sin(U.uTime.value * 1.3 + u.id) * 0.035; lz = Math.sin(U.uTime.value * 1.7 + u.id * 2) * 0.05; } else lz = -bank; // 비탈에서는 땅을 따라 기울고, 물 위에서는 흔들린다
       const lim = v => THREE.MathUtils.clamp(v, -0.5, 0.5), stiff = foot && UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * stiff - m.rotation.x) * ease(12); m.rotation.z += (lim(lz) * stiff - m.rotation.z) * ease(dom === 'air' ? 4 : 12);
       const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((!still || step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; if (foot && v.go > 0.5) { const d = Math.hypot(x - cam.x, z - cam.z); if (d < walk.d) walk = { d, x, z }; } v.kit.anim.set(v.dist, v.go, v.atk, v.eng);
       m.position.set(x, p.y, z); if (dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
       if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * ease(dom === 'sea' ? 5 : 11); }
-      if (u.hp < 99 || sel.has(u.id)) { v.bar.visible = true; const h = Math.max(0.02, u.hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); v.bar.position.set(x, m.position.y + (UNITS[u.kind].dom === 'air' ? 1.95 : 0.82), z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(Math.max(1, cam.dist / 16)); }
-      if (sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(x, p.y + 0.06, z); r.scale.setScalar(0.6 + Math.sin(U.uTime.value * 4) * 0.02); }
+      const hp = many > 1 ? team.hp / many : u.hp, lift = dom === 'air' ? 1.95 : 0.82, zoom = Math.max(1, cam.dist / 16); if (many > 1 && nth === 0) { const tm = tagMat(u.owner, many); if (!v.tag) root.add(v.tag = new THREE.Sprite(tm)); v.tag.material = tm; v.tag.renderOrder = 8; v.tag.visible = true; v.tag.position.set(cx, p.y + lift + 0.3 * zoom, cz); v.tag.scale.set(0.5 * zoom, 0.28 * zoom, 1); }
+      if ((hp < 99 || (many > 1 ? team.sel : sel.has(u.id))) && (many < 2 || nth === 0)) { v.bar.visible = true; const h = Math.max(0.02, hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); many > 1 ? v.bar.position.set(cx, p.y + lift, cz) : v.bar.position.set(x, m.position.y + lift, z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(zoom); }
+      if (many > 1 ? team.sel && nth === 0 : sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(many > 1 ? cx : x, p.y + 0.06, many > 1 ? cz : z); r.scale.setScalar((many > 1 ? 0.95 : 0.6) + Math.sin(U.uTime.value * 4) * 0.02); }
     }
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
     for (const [id, v] of unitViews) if (!alive.has(id)) {
       unitViews.delete(id); if (!doomed.has(id) || !v.m.visible || corpses.length > 40) { dropUnit(v); continue; }
-      const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });
+      const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.tag) root.remove(v.tag); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });
     }
     doomed.clear(); if (walk.d < Infinity && U.uTime.value > stepAt) { stepAt = U.uTime.value + 0.36; hear('walk', walk.x, walk.z); } // 걷는 소리는 가장 가까운 부대 하나만
     for (const f of flags) f.rotation.y = cam.yaw - f.parent.rotation.y;
