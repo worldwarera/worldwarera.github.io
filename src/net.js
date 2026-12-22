@@ -3,7 +3,7 @@ import { Peer } from 'peerjs';
 import { command, cleanOpts, createGame } from './sim.js';
 import { snapshotFor } from './sync.js';
 
-export const VERSION = '0.3.1', MAX_HUMANS = 8;
+export const VERSION = '0.3.2', MAX_HUMANS = 8;
 const PREFIX = 'worldwarera-', DEAD_MS = 15000;
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 function peerOptions() { // ?peer=호스트:포트 는 개발용 연결 서버

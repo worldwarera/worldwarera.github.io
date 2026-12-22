@@ -13,14 +13,15 @@ const SUB = 4, CHUNK = 12, AREA = 24; // 화면 밖 조각은 그리지 않도�
 
 export function createView(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const phone = matchMedia('(pointer: coarse)').matches; // 휴대폰은 조금 가볍게 그린다
+  renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.6 : 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene(); scene.background = new THREE.Color(FOG_COLOR);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 300);
   scene.add(new THREE.HemisphereLight('#dcecff', '#8a7a5c', 1.5));
   const sun = new THREE.DirectionalLight('#fff0d2', 2.9);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+  sun.castShadow = true; sun.shadow.mapSize.setScalar(phone ? 1024 : 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
 
   const U = { uFog: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLines: { value: 1 }, uFogColor: { value: new THREE.Color(FOG_COLOR) } };
@@ -289,7 +290,7 @@ export function createView(canvas) {
     hoverRing.visible = hover >= 0; if (hover >= 0) { const c = center(G.map, hover); hoverRing.position.set(c.x, (fog[hover] ? Math.min(0.7, groundY(hover)) : 0) + 0.05, c.z); }
     renderer.render(scene, camera);
   }
-  function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+  function resize() { renderer.setSize(innerWidth, innerHeight, false); canvas.style.height = innerHeight + 'px'; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
   resize();
   return {
     load, frame, pick, unitAt, project, resize, cam, unitPose, groundY, renderer,

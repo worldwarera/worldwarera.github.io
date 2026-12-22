@@ -23,7 +23,7 @@ export function topHtml(G, me) {
   return `<div class="who">${flagSvg(n)}<div><b>${n.full}</b><small>${GOVS[s.gov].name}${s.chaos ? `, 혼란 ${s.chaos}초` : ''}</small></div></div>
   <div class="era"><b>${ERAS[s.era]} 시대</b><span class="pips" title="다음 시대까지 기술 ${ERA_NEED}개">${s.era < 7 ? Array.from({ length: ERA_NEED }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('') : ''}</span></div>
   ${stat('gold', n0(Math.floor(s.gold)), s.inc.gold)}${stat('sci', t ? '' : n0(Math.floor(s.sci)), s.inc.sci)}${stat('cul', n0(Math.floor(s.cul)), s.inc.cul)}
-  <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : '연구할 기술을 고르세요'}</button>`;
+  <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : '기술을 고르세요'}</button>`;
 }
 export function techHtml(G, me) {
   const s = G.S[me];
@@ -59,8 +59,8 @@ export function victoryHtml(G, me) {
   <section><h3>${WIN.culture}</h3><p>문화 ${n0(CULTURE_GOAL)}을 모으고 다른 모든 국가보다 15% 앞섭니다.</p>${list(i => G.S[i].cul, CULTURE_GOAL, n0)}</section>
   <section><h3>${WIN.diplomacy}</h3><p>국제 회의에서 두 번 연속으로 과반의 표를 얻습니다. ${G.nextVote ? '' : `여러 국가가 ${ERAS[VOTE_ERA]} 시대에 들어서면 열립니다.`}</p>${G.vote ? `<p><b>지금 투표 중입니다.</b> 외교 화면에서 투표하세요.</p>` : G.nextVote ? `<p>다음 투표까지 ${clock((G.nextVote - G.tick) / SEC)}</p>` : ''}${G.leader !== null && G.leader !== undefined ? `<p>지난 투표의 지도국: <b>${N[G.leader].name}</b></p>` : ''}</section></div>`;
 }
-export const helpHtml = () => `<div class="help"><section><h3>처음에 할 일</h3><ol><li>위쪽 가운데에서 연구할 기술을 고릅니다.</li><li>수도를 눌러 전사와 개척자를 만듭니다.</li><li>정찰병으로 땅과 다른 국가를 찾습니다.</li><li>개척자를 좋은 땅으로 보내 도시를 세웁니다.</li></ol></section>
-  <section><h3>조작</h3><dl><dt>왼쪽 클릭</dt><dd>유닛, 도시 고르기</dd><dt>Shift + 드래그</dt><dd>유닛 여럿 고르기</dd><dt>오른쪽 클릭</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>드래그, WASD</dt><dd>화면 이동</dd><dt>휠 / Q E</dt><dd>확대 / 회전</dd><dt>B</dt><dd>도시 세우기</dd><dt>F</dt><dd>모든 군대 고르기</dd><dt>Tab</dt><dd>쉬는 유닛 찾기</dd><dt>Space</dt><dd>수도로</dd><dt>T P N V</dt><dd>기술, 정치, 외교, 승리</dd><dt>H</dt><dd>이 도움말</dd></dl></section></div>`;
+export const helpHtml = touch => `<div class="help"><section><h3>처음에 할 일</h3><ol><li>위쪽 가운데에서 연구할 기술을 고릅니다.</li><li>수도를 눌러 전사와 개척자를 만듭니다.</li><li>정찰병으로 땅과 다른 국가를 찾습니다.</li><li>개척자를 좋은 땅으로 보내 도시를 세웁니다.</li></ol></section>
+  <section><h3>조작</h3><dl>${touch ? '<dt>누르기</dt><dd>유닛, 도시 고르기</dd><dt>유닛을 고르고 땅 누르기</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>유닛을 고르고 길게 누르기</dt><dd>내 도시나 유닛이 있는 칸으로 이동</dd><dt>한 손가락 끌기</dt><dd>화면 이동</dd><dt>두 손가락</dt><dd>벌려서 확대, 돌려서 회전</dd><dt>여럿</dt><dd>누른 뒤 끌어서 유닛 여럿 고르기</dd><dt>군대</dt><dd>모든 군대 고르기</dd><dt>쉬는 유닛</dt><dd>할 일이 없는 유닛 찾기</dd>' : `<dt>왼쪽 클릭</dt><dd>유닛, 도시 고르기</dd><dt>Shift + 드래그</dt><dd>유닛 여럿 고르기</dd><dt>오른쪽 클릭</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>드래그, WASD</dt><dd>화면 이동</dd><dt>휠 / Q E</dt><dd>확대 / 회전</dd><dt>B</dt><dd>도시 세우기</dd><dt>F</dt><dd>모든 군대 고르기</dd><dt>Tab</dt><dd>쉬는 유닛 찾기</dd><dt>Space</dt><dd>수도로</dd><dt>T P N V</dt><dd>기술, 정치, 외교, 승리</dd><dt>H</dt><dd>이 도움말</dd>`}</dl></section></div>`;
 
 export function cityHtml(G, me, c) {
   const y = c.y, k = RATE * G.speed, cap = popCap(c), key = c.queue[0], left = key ? (itemCost(G, me, key) - c.progress) / itemRate(G, c, key) : 0, grow = c.pop >= cap ? '최대' : y.food > 0 ? clock((foodNeed(c.pop) - c.food) / (y.food * k)) : '멈춤';

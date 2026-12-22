@@ -40,7 +40,7 @@ $('name').value = store('wweName'); $('roomName').value = store('wweRoom');
 const FIELDS = ['size', 'type', 'speed', 'players', 'seed'], options = () => ({ seed: $('seed').value.trim().toUpperCase() || newSeed(), size: $('size').value, type: $('type').value, speed: $('speed').value, players: +$('players').value });
 const myName = () => { store('wweName', $('name').value.trim()); return cleanName($('name').value); };
 function show(pane) { for (const p of ['home', 'lobby', 'waiting']) $(p).hidden = p !== pane; $('menu').hidden = !pane; $('hud').hidden = !!pane; $('over').hidden = true; if (pane && !demo) openDemo(); }
-function leave() { epoch++; tutor = null; document.body.classList.remove('learning'); $('loading').hidden = true; room?.close(); room = null; running = false; G = null; }
+function leave() { epoch++; lock?.release().catch(() => {}); lock = null; tutor = null; document.body.classList.remove('learning'); $('loading').hidden = true; room?.close(); room = null; running = false; G = null; }
 function home(message = '') { leave(); fixed = ''; $('error').textContent = message; $('error').hidden = !message; show('home'); }
 function lobby(list, you, o) { // 대기실: 국가마다 깃발을 세운다
   const mine = mode !== 'guest', ns = makeNations(makeRng(hashSeed(o.seed + '/nations')), o.players); for (const k of FIELDS) if ($(k).value !== String(o[k])) $(k).value = o[k]; $('rules').disabled = !mine;
@@ -87,43 +87,48 @@ function begin(game, player, list) {
   const again = running; running = false; G = game; me = player; people = list; demo = null; $('loading').hidden = false; $('menu').hidden = true; $('over').hidden = true;
   const at = ++epoch; setTimeout(() => { if (at === epoch) open3d(again); }, 60); // 안내 글이 먼저 보이게 한 박자 쉰다
 }
+let lock = null; async function awake() { try { if (running && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* 안 되는 기기 */ } } // 게임 중에는 휴대폰 화면이 꺼지지 않게
+document.addEventListener('visibilitychange', () => { if (!document.hidden && running) awake(); });
 function open3d(again) {
   view.load(G, me); $('loading').hidden = true; show(null); running = true; acc = 0; simLast = performance.now(); sel = G.units.filter(u => u.owner === me).slice(0, 1).map(u => u.id); city = 0; hover = -1; era = G.S[me].era; fell = false; armed = ''; labelSig = ''; $('log').innerHTML = '';
+  if (innerWidth < innerHeight) view.cam.tdist = 24; awake(); boxMode = false; mouse = null;
   if (tutor) { document.body.classList.add('learning'); panel = 'x'; setPanel(''); sel = []; enterStep(tutor, 0, ctx()); } else if (again) note('다시 연결됐습니다'); else { setPanel(store('wweSeen') ? '' : 'help'); store('wweSeen', '1'); banner(G.nations[me].full, `수도 ${G.nations[me].capital}에서 시작합니다`); }
 }
 const act = c => { if (mode === 'guest') room.cmd(c); else { const why = command(G, me, c); if (why) note(why, true); } paintAt = 0; };
 
 // ---------- 화면 정보 ----------
-const PANELS = { tech: ['기술', () => techHtml(G, me)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', helpHtml] };
-function setPanel(p) { panel = panel === p ? '' : p; $('panel').hidden = !panel; for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.here')?.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
+const PANELS = { tech: ['기술', () => techHtml(G, me)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', () => helpHtml(touch)] };
+function setPanel(p) { panel = panel === p ? '' : p; $('panel').hidden = !panel; document.body.classList.toggle('paneling', !!panel); for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.here')?.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
 const shown = {};
 function put(id, html) { // 바뀐 때만 고쳐 쓰고, 스크롤과 초점은 그대로 둔다
   if (shown[id] === html) return; const el = $(id), keep = el.querySelector('[data-keep]')?.scrollTop, x = el.querySelector('.tree')?.scrollLeft, f = el.contains(document.activeElement) ? document.activeElement : null, tag = f && (f.dataset.do ? `[data-do='${f.dataset.do}']` : f.dataset.ui ? `[data-ui="${f.dataset.ui}"]` : '');
   shown[id] = html; el.innerHTML = html; if (keep) { const k = el.querySelector('[data-keep]'); if (k) k.scrollTop = keep; } if (x) el.querySelector('.tree').scrollLeft = x; if (tag) el.querySelector(tag)?.focus({ preventScroll: true });
 }
 // ---------- 튜토리얼 ----------
-const ctx = () => ({ sel, city, panel, cam: view.cam });
+const ctx = () => ({ sel, city, panel, cam: view.cam, touch });
 let pointed = ''; function go(i) { if (i >= STEPS.length) return; if (STEPS[i].close) setPanel(''); city = 0; enterStep(tutor, i, ctx()); const m = STEPS[i].mark?.(tutor, G, ctx()); if (m !== null && m !== undefined) look(m); paintAt = 0; }
 function paintTutor(now) {
   $('tutor').hidden = !tutor; $('beacon').hidden = true; if (!tutor) return; const st = STEPS[tutor.at], goals = goalsOf(tutor, ctx()), done = goals?.every(g => g[1]);
   if (done && !st.hold && !tutor.wait) tutor.wait = now + 1300; if (tutor.wait && now > tutor.wait) { go(tutor.at + 1); return; }
-  put('tutor', `<header><small>튜토리얼 ${tutor.at + 1}/${STEPS.length}</small><span class="bar"><i style="width:${(tutor.at + 1) / STEPS.length * 100}%"></i></span></header><h2>${st.title}</h2>${st.text(tutor, G).map(t => `<p>${t}</p>`).join('')}${goals ? `<ul>${goals.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${t}</li>`).join('')}</ul>` : ''}<div class="btns">${st.last ? '<button class="main" data-ui="tutorSolo">혼자 하기로 시작</button><button data-ui="quit">메뉴로</button>' : done && st.hold ? '<button class="main" data-ui="tutorNext">다음</button>' : done ? '<b class="good">잘했어요!</b>' : goals ? '<button data-ui="tutorNext">건너뛰기</button>' : '<button class="main" data-ui="tutorNext">다음</button>'}</div>`);
+  put('tutor', `<header><small>튜토리얼 ${tutor.at + 1}/${STEPS.length}</small><span class="bar"><i style="width:${(tutor.at + 1) / STEPS.length * 100}%"></i></span></header><h2>${st.title}</h2>${st.text(tutor, G, ctx()).map(t => `<p>${t}</p>`).join('')}${goals ? `<ul>${goals.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${t}</li>`).join('')}</ul>` : ''}<div class="btns">${st.last ? '<button class="main" data-ui="tutorSolo">혼자 하기로 시작</button><button data-ui="quit">메뉴로</button>' : done && st.hold ? '<button class="main" data-ui="tutorNext">다음</button>' : done ? '<b class="good">잘했어요!</b>' : goals ? '<button data-ui="tutorNext">건너뛰기</button>' : '<button class="main" data-ui="tutorNext">다음</button>'}</div>`);
+  document.body.style.setProperty('--th', $('tutor').offsetHeight + 'px');
   for (const e of document.querySelectorAll('.point')) e.classList.remove('point');
   if (!done) for (const p of st.point ?? []) { const q = typeof p === 'function' ? p(tutor, G) : p, found = [...document.querySelectorAll(q)].filter(e => !e.disabled && e.offsetParent); if (found.length) { (p === '.stat' ? found : found.slice(0, 1)).forEach(e => e.classList.add('point')); if (pointed !== tutor.at + q) { pointed = tutor.at + q; found[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } break; } }
 }
 function paintBeacon() { // 가야 할 칸 위의 화살표. 화면 밖이면 가장자리에 붙인다
   const t = tutor && !tutor.wait ? STEPS[tutor.at].mark?.(tutor, G, ctx()) : null, el = $('beacon'), off = t === null || t === undefined || !!panel; el.hidden = off; if (off) return;
-  const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + 1.5, o.z); if (!p) { el.hidden = true; return; } el.style.transform = `translate(${Math.max(390, Math.min(innerWidth - 40, p.x))}px,${Math.max(100, Math.min(innerHeight - 140, p.y))}px)`;
+  const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + 1.5, o.z); if (!p) { el.hidden = true; return; } el.style.transform = `translate(${Math.max(innerWidth > 900 ? 390 : 30, Math.min(innerWidth - 40, p.x))}px,${Math.max(100, Math.min(innerHeight - 140, p.y))}px)`;
 }
 let labels = [], labelSig = '', paintAt = 0, miniAt = 0;
 function paint(now) {
   sel = picked().map(u => u.id); const c = G.cities.find(x => x.id === city && x.owner === me && x.y), list = picked(), S = G.S[me]; if (!c) city = 0;
   put('top', topHtml(G, me)); if (panel) put('panelBody', PANELS[panel][1]()); $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c)); put('bottom', list.length ? unitsHtml(G, me, list, armed) : idleHtml(G, me));
-  const alert = S.offers.size || (S.tradeOffers.size && S.trade.size < tradeSlots(G, me)) || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
+  const alert = S.offers.size || (S.tradeOffers.size && S.techs.has('writing') && S.trade.size < tradeSlots(G, me)) || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
   const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop].join()).join('/');
   if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="city:${x.id}" style="--c:${G.nations[x.owner].color}" ${x.owner === me ? '' : 'disabled'}><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
   const by = new Map(known.map(x => [x.id, x]));
   for (const l of labels) { const x = by.get(l.id); if (!x) continue; const mine = x.owner === me; l.el.children[3].style.width = mine && x.queue.length ? Math.min(100, x.progress / itemCost(G, me, x.queue[0]) * 100) + '%' : '0'; l.el.classList.toggle('idle', mine && !x.queue.length); const max = mine ? cityMax(x) : Math.max(260, cityMax(x)); l.el.children[4].style.width = x.hp < max - 1 ? Math.max(3, x.hp / max * 100) + '%' : '0'; l.el.classList.toggle('foe', G.S[me].war.has(x.owner)); }
+  $('boxBtn').classList.toggle('on', boxMode); $('dropBtn').hidden = !sel.length; document.body.classList.toggle('citying', !!c);
   paintTutor(now); if (!G) return;
   if (now - miniAt > 500) { miniAt = now; drawMini(); }
   if (S.era > era) { era = S.era; banner(ERAS[era] + ' 시대', '새로운 기술과 제도를 쓸 수 있습니다'); }
@@ -137,12 +142,18 @@ let bannerT; function banner(big, small) { $('banner').innerHTML = `<h1>${esc(bi
 let armT; function press(b) {
   const d = b.dataset; if (d.arm && armed !== d.arm) { armed = d.arm; clearTimeout(armT); armT = setTimeout(() => { armed = ''; paintAt = 0; }, 3000); paintAt = 0; return; } armed = '';
   if (d.do) { act(JSON.parse(d.do)); return; } const [a, v] = (d.ui ?? '').split(':');
-  if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { city = +v; sel = []; look(G.cities.find(c => c.id === city).tile); } else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
+  if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { city = +v; sel = []; lookCity(G.cities.find(c => c.id === city).tile); } else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
   else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
+  else if (a === 'army') pickArmy(); else if (a === 'idle') nextIdle(); else if (a === 'home') goHome(); else if (a === 'box') boxMode = !boxMode; else if (a === 'drop') { sel = []; mouse = null; } else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => note('전체 화면을 쓸 수 없습니다', true)); }
   else if (a === 'tutorNext') go(tutor.at + 1); else if (a === 'tutorSolo') $('solo').onclick(); else if (a === 'quit') home(); else if (a === 'again') { if (mode === 'host') { running = false; G = null; $('seed').value = newSeed(); room.set(options()); room.again(); } else { leave(); mode = 'solo'; $('seed').value = newSeed(); solo(); } } else if (a === 'menu') { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = '나가기'; home(); } else { b.dataset.sure = '1'; b.textContent = '정말 나갈까요?'; setTimeout(() => { delete b.dataset.sure; b.textContent = '나가기'; }, 3000); } }
   paintAt = 0;
 }
-for (const id of ['hud', 'over']) { const f = e => { const b = e.target.closest('button'); if (b && !b.disabled && (b.dataset.ui || b.dataset.do)) { e.preventDefault(); press(b); } }; $(id).addEventListener('pointerdown', e => { if (!e.button) f(e); }); $(id).addEventListener('click', e => { if (!e.detail) f(e); }); }
+let held = null, stillAt = 0; const still = () => { stillAt = performance.now() + 350; }; // 목록을 미는 동안에는 화면을 고쳐 쓰지 않는다
+addEventListener('touchstart', () => { stillAt = performance.now() + 1500; }, { passive: true }); addEventListener('touchmove', still, { passive: true }); addEventListener('touchend', () => { stillAt = 0; }, { passive: true }); addEventListener('scroll', still, { capture: true, passive: true });
+for (const id of ['hud', 'over']) { const f = e => { const b = e.target.closest('button'); if (b && !b.disabled && (b.dataset.ui || b.dataset.do)) { e.preventDefault(); press(b); } }; $(id).addEventListener('pointerdown', e => { if (e.pointerType === 'touch') held = { x: e.clientX, y: e.clientY }; else if (!e.button) f(e); });
+  $(id).addEventListener('pointerup', e => { if (e.pointerType !== 'touch' || !held) return; const near = Math.hypot(e.clientX - held.x, e.clientY - held.y) < 12; held = null; if (near) f(e); }); $(id).addEventListener('pointercancel', () => { held = null; }); // 손가락은 떼는 순간에 누른 것으로 본다. 그래야 목록을 밀어 넘길 수 있다
+  $(id).addEventListener('click', e => { if (!e.detail) f(e); }); }
+function lookCity(tile) { look(tile); if (innerWidth <= 820 && innerWidth < innerHeight) pan(0, view.cam.tdist * 0.13); } // 세로 휴대폰에서는 도시 창 위로 보이게
 function look(tile) { const o = center(G.map, tile); view.cam.tx = o.x; view.cam.tz = o.z; }
 
 const MINI = { [T.OCEAN]: '#1f4d68', [T.COAST]: '#3b86a6', [T.LAKE]: '#4b9dbd', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
@@ -170,30 +181,56 @@ function tooltip() {
 
 // ---------- 조작 ----------
 const cv = $('scene'); let drag = null;
+// 손가락: 한 손가락 끌기 = 화면 이동, 두 손가락 = 확대와 회전, 누르기 = 고르기 / 고른 유닛 보내기
+let touch = matchMedia('(pointer: coarse)').matches, boxMode = false, pinch = null; const fingers = new Map();
+const setTouch = () => { touch = true; document.body.classList.add('touch'); }; if (touch) setTouch();
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !touch) setTouch(); }, true);
+const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+function pinchMove() {
+  const n = spread(), p = pinch; view.cam.tdist *= p.d / n.d; let t = n.a - p.a; t = Math.atan2(Math.sin(t), Math.cos(t)); p.turn += t; if (Math.abs(p.turn) > 0.2) p.on = true; if (p.on) view.cam.tyaw += t;
+  dragPan(n.x - p.x, n.y - p.y); Object.assign(p, n);
+}
+const lift = e => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
+function tap(id, x, y) { // 손가락으로 누른 칸: 내 유닛이나 도시면 고르고, 아니면 고른 유닛을 보낸다
+  const own = G.units.some(u => u.owner === me && (u.progress > 0.5 ? u.path[0] : u.tile) === id) || G.cities.some(c => c.tile === id && c.owner === me);
+  if (sel.length && !own) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); return; } mouse = own ? null : { x, y }; if (!own) city = 0; pickTile(id);
+}
+function order(id) { if (sel.length) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); navigator.vibrate?.(20); } }
 cv.oncontextmenu = e => e.preventDefault();
-cv.onpointerdown = e => { if (!running) return; cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, moved: 0, box: e.button === 0 && e.shiftKey }; };
-cv.onpointermove = e => {
-  mouse = { x: e.clientX, y: e.clientY };
-  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
-  if (drag.moved < 5) return;
-  if (drag.box) Object.assign($('box').style, { display: 'block', left: Math.min(drag.x0, drag.x) + 'px', top: Math.min(drag.y0, drag.y) + 'px', width: Math.abs(drag.x - drag.x0) + 'px', height: Math.abs(drag.y - drag.y0) + 'px' });
-  else if (drag.b === 2) view.cam.tyaw -= dx * 0.006; else pan(-dx * view.cam.dist * 0.00105, -dy * view.cam.dist * 0.00135);
+cv.onpointerdown = e => { if (!running) return; cv.setPointerCapture(e.pointerId); const finger = e.pointerType === 'touch';
+  if (finger) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(drag?.hold); $('box').style.display = 'none'; if (fingers.size > 1) { drag = null; if (fingers.size === 2) pinch = { ...spread(), turn: 0, on: false }; return; } }
+  drag = { finger,  x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, moved: 0, box: e.button === 0 && e.shiftKey || finger && boxMode };
+  if (finger && !boxMode) { const d = drag, id = view.pick(d.x, d.y); d.hold = setTimeout(() => { if (drag === d && d.moved < 10 && id >= 0) { drag = null; order(id); } }, 550); } // 길게 누르면 내 도시나 유닛이 있는 칸으로도 보낸다
 };
+cv.onpointermove = e => {
+  if (e.pointerType === 'touch') { const f = fingers.get(e.pointerId); if (f) { f.x = e.clientX; f.y = e.clientY; } if (pinch) { if (fingers.size === 2) pinchMove(); return; } } else mouse = { x: e.clientX, y: e.clientY };
+  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.moved < (drag.finger ? 10 : 5)) return; if (drag.finger) mouse = null;
+  if (drag.box) Object.assign($('box').style, { display: 'block', left: Math.min(drag.x0, drag.x) + 'px', top: Math.min(drag.y0, drag.y) + 'px', width: Math.abs(drag.x - drag.x0) + 'px', height: Math.abs(drag.y - drag.y0) + 'px' });
+  else if (drag.b === 2) view.cam.tyaw -= dx * 0.006; else dragPan(dx, dy);
+};
+cv.onpointercancel = e => { lift(e); clearTimeout(drag?.hold); drag = null; $('box').style.display = 'none'; };
 cv.onpointerup = e => {
-  const d = drag; drag = null; $('box').style.display = 'none'; if (!d || !running) return; paintAt = 0;
-  if (d.box && d.moved >= 5) { const [l, r] = [d.x0, d.x].sort((a, b) => a - b), [t, b] = [d.y0, d.y].sort((a, b) => a - b), got = G.units.filter(u => { if (u.owner !== me) return false; const o = view.unitAt(u.id), p = o && view.project(o.x, o.y + 0.3, o.z); return p && p.x >= l && p.x <= r && p.y >= t && p.y <= b; }), army = got.filter(u => UNITS[u.kind].str && u.kind !== 'scout'); sel = (army.length ? army : got).map(u => u.id); city = 0; return; }
-  if (d.moved >= 5) return; const id = view.pick(e.clientX, e.clientY); if (id < 0) return;
-  if (d.b === 2) { if (sel.length) { act({ t: 'move', units: sel, to: id }); mark(id); } return; } if (d.b) return;
+  lift(e); clearTimeout(drag?.hold); const d = drag; drag = null; $('box').style.display = 'none'; if (!d || !running) return; paintAt = 0;
+  if (d.box && d.moved >= 5) { const [l, r] = [d.x0, d.x].sort((a, b) => a - b), [t, b] = [d.y0, d.y].sort((a, b) => a - b), got = G.units.filter(u => { if (u.owner !== me) return false; const o = view.unitAt(u.id), p = o && view.project(o.x, o.y + 0.3, o.z); return p && p.x >= l && p.x <= r && p.y >= t && p.y <= b; }), army = got.filter(u => UNITS[u.kind].str && u.kind !== 'scout'); sel = (army.length ? army : got).map(u => u.id); city = 0; boxMode = false; return; }
+  if (d.moved >= (d.finger ? 10 : 5)) return; const id = view.pick(e.clientX, e.clientY); if (id < 0) return;
+  if (d.b === 2) { if (sel.length) { act({ t: 'move', units: sel, to: id }); mark(id); } return; } if (d.b) return; if (d.finger && !d.box) { tap(id, e.clientX, e.clientY); return; }
   const here = G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === id);
   if (d.box) { const ids = here.map(u => u.id); sel = ids.every(i => sel.includes(i)) ? sel.filter(i => !ids.includes(i)) : [...new Set([...sel, ...ids])]; city = 0; return; }
-  // 같은 칸을 다시 누르면 유닛들, 도시 순서로 돌아가며 고른다
-  const c = G.cities.find(x => x.tile === id && x.owner === me), list = [...(c ? [{ city: c.id }] : []), ...here.map(u => ({ unit: u.id }))], i = list.findIndex(x => x.unit ? sel.length === 1 && x.unit === sel[0] : x.city === city), next = list[(i + 1) % list.length]; sel = next?.unit ? [next.unit] : []; city = next?.city ?? 0;
+  pickTile(id);
 };
-cv.ondblclick = e => { const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); };
-cv.onpointerleave = () => { mouse = null; };
+function pickTile(id) { // 같은 칸을 다시 누르면 유닛들, 도시 순서로 돌아가며 고른다
+  const here = G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === id), c = G.cities.find(x => x.tile === id && x.owner === me), list = [...(c ? [{ city: c.id }] : []), ...here.map(u => ({ unit: u.id }))], i = list.findIndex(x => x.unit ? sel.length === 1 && x.unit === sel[0] : x.city === city), next = list[(i + 1) % list.length]; sel = next?.unit ? [next.unit] : []; city = next?.city ?? 0;
+}
+cv.ondblclick = e => { if (touch) return; const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); };
+cv.onpointerleave = e => { if (e.pointerType !== 'touch') mouse = null; };
 cv.addEventListener('wheel', e => { e.preventDefault(); if (running) view.cam.tdist *= Math.exp(Math.sign(e.deltaY) * 0.13); }, { passive: false });
 function mark(tile) { const o = center(G.map, tile), p = view.project(o.x, view.groundY(tile), o.z); if (!p) return; const d = document.createElement('i'); d.className = 'ping' + (G.cities.some(c => c.tile === tile && G.S[me].war.has(c.owner)) || G.units.some(u => u.tile === tile && G.S[me].war.has(u.owner)) ? ' foe' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; $('hud').append(d); setTimeout(() => d.remove(), 500); }
+const dragPan = (dx, dy) => { const k = view.cam.dist * 0.72 / innerHeight; pan(-dx * k, -dy * k * 1.28); }; // 땅이 손끝을 그대로 따라오게
 function pan(x, z) { const c = Math.cos(view.cam.tyaw), s = Math.sin(view.cam.tyaw); view.cam.tx += x * c + z * s; view.cam.tz += z * c - x * s; }
+function pickArmy() { sel = G.units.filter(u => u.owner === me && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
+function nextIdle() { const idle = G.units.filter(u => u.owner === me && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
+function goHome() { const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { lookCity(c.tile); city = c.id; sel = []; } }
 const HOT = { KeyT: 'tech', KeyP: 'pol', KeyN: 'dip', KeyV: 'win', KeyH: 'help' };
 addEventListener('keydown', e => {
   if (!running || e.target.matches('input,select') || e.ctrlKey || e.metaKey || e.altKey) return; keys.add(e.code); paintAt = 0;
@@ -201,9 +238,9 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape') { if (panel) setPanel(''); else { city = 0; sel = []; } }
   if (e.code === 'KeyG') view.toggleGrid();
   if (e.code === 'KeyB') { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }
-  if (e.code === 'KeyF') { sel = G.units.filter(u => u.owner === me && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
-  if (e.code === 'Tab') { e.preventDefault(); const idle = G.units.filter(u => u.owner === me && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
-  if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { look(c.tile); city = c.id; sel = []; } }
+  if (e.code === 'KeyF') pickArmy();
+  if (e.code === 'Tab') { e.preventDefault(); nextIdle(); }
+  if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); goHome(); }
 });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear()); addEventListener('resize', view.resize);
 addEventListener('beforeunload', e => { if (running && mode === 'host' && people.filter(p => p.human).length > 1) e.preventDefault(); });
@@ -223,7 +260,7 @@ try { new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),5
 function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!running) { if (demo) demoFrame(dt); return; }
   if (mode === 'guest') coast(G, me, dt);
-  if (now - paintAt > 200) { paintAt = now; paint(now); }
+  if (now - paintAt > 200 && now > stillAt) { paintAt = now; paint(now); }
   const on = (...k) => k.some(x => keys.has(x)) ? 1 : 0, v = view.cam.dist * 0.95 * dt;
   pan((on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')) * v, (on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp')) * v); view.cam.tyaw += (on('KeyQ') - on('KeyE')) * dt * 1.8; view.clampCam();
   hover = mouse && !drag ? view.pick(mouse.x, mouse.y) : -1;
@@ -233,5 +270,6 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 const hash = location.hash; if (hash.startsWith('#r=')) { try { $('roomName').value = cleanRoom(decodeURIComponent(hash.slice(3))); $('fixed').classList.add('call'); } catch { /* 잘못된 주소 */ } } else if (cleanCode(hash).length === 5) { $('joinCode').value = cleanCode(hash); $('join').classList.add('call'); }
+if (!document.fullscreenEnabled) $('fullBtn').remove(); document.addEventListener('gesturestart', e => e.preventDefault()); $('hud').oncontextmenu = e => e.preventDefault();
 $('version').textContent = VERSION; show('home');
 window.__wwe = { get G() { return G; }, get me() { return me; }, get mode() { return mode; }, get tutor() { return tutor; }, get sel() { return sel; }, set sel(v) { sel = v; }, view, act, step, runAI }; // 자동 검사용
