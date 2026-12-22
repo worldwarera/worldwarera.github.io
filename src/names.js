@@ -1,3 +1,4 @@
+import { FLAG_COUNT } from './flags.js';
 // 가상 국가·도시 이름 생성. 실존 국가 이름과 겹치면 버린다.
 const HEAD = ['벨', '카르', '아즈', '도르', '엘', '그라', '하르', '이스', '모르', '나르', '오르', '라벤', '실', '타르', '우르', '바르', '제르', '키르', '로스', '세', '트라', '비르', '에스', '팔', '루', '아르', '델', '코르', '마르', '녹', '솔', '크레', '브란', '유', '펜', '아스', '드라', '메르'];
 const MID = ['', '', '로', '가', '마', '디', '레', '사', '토', '벨', '네', '리', '다', '바', '무', '카', '시'];
@@ -14,6 +15,7 @@ const REAL = new Set(('가나 가봉 가이아나 감비아 과테말라 그레�
 export const COLORS = [
   { main: '#e4572e', sub: '#fff1d6' }, { main: '#2e86de', sub: '#f4f7fb' }, { main: '#f2b134', sub: '#3b2a1a' },
   { main: '#8e44ad', sub: '#f6e9ff' }, { main: '#17a589', sub: '#fdf6e3' }, { main: '#e06c9f', sub: '#33202b' },
+  { main: '#5d6d7e', sub: '#ffd166' }, { main: '#7a4a2b', sub: '#d8f0c0' },
 ];
 const isReal = name => [...REAL].some(r => name === r || (r.length > 2 && name.includes(r)));
 function word(rng, tails) {
@@ -22,13 +24,14 @@ function word(rng, tails) {
     if (name.length >= 3 && name.length <= 5 && !isReal(name) && !/(.)\1/.test(name)) return name;
   }
 }
+export const makeCityName = rng => word(rng, CITY);
 export function makeNations(rng, count) {
-  const heads = new Set(), out = [];
+  const heads = new Set(), out = [], flags = rng.shuffle([...Array(FLAG_COUNT).keys()]); // 도안도 서로 겹치지 않게
   while (out.length < count) {
     const name = word(rng, TAIL);
     if (heads.has(name[0])) continue; // 첫 글자가 겹치지 않아야 서로 헷갈리지 않는다
     heads.add(name[0]);
-    out.push({ id: out.length, name, full: name + ' ' + rng.pick(FORM), capital: word(rng, CITY), color: COLORS[out.length].main, sub: COLORS[out.length].sub, flag: rng.int(6) });
+    out.push({ id: out.length, name, full: name + ' ' + rng.pick(FORM), capital: word(rng, CITY), color: COLORS[out.length].main, sub: COLORS[out.length].sub, flag: flags[out.length] });
   }
   return out;
 }

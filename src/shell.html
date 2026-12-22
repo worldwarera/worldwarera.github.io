@@ -10,30 +10,40 @@ body{margin:0;height:100vh;overflow:hidden;background:#1b2733;color:var(--ink);f
 .flag{width:27px;height:18px;border-radius:2px;flex:none}
 #me{top:14px;left:14px;display:flex;gap:10px;align-items:center}#me .flag{width:42px;height:28px}#me b{display:block;font-size:16px;line-height:1.3}small{color:var(--dim)}
 #top{top:14px;right:14px;display:flex;gap:14px;align-items:center;font-variant-numeric:tabular-nums}
-#nations{top:88px;left:14px;width:210px}h2{font-size:13px;margin:0 0 6px;color:var(--gold);font-weight:600}#nations p{margin:0;color:var(--dim);font-size:13px}.nat{display:flex;gap:8px;align-items:center;padding:3px 0}
+#nations{top:88px;left:14px;width:210px}h2{font-size:13px;margin:0 0 6px;color:var(--gold);font-weight:600}#nations p{margin:0;color:var(--dim);font-size:13px}.nat{display:flex;gap:8px;align-items:center;padding:4px 0;line-height:1.3}.nat small{display:block}
 #mini{position:absolute;right:14px;bottom:14px;width:250px;border:1px solid var(--line);border-radius:6px;cursor:pointer;touch-action:none}
-#units{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:8px}
 button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}button:hover{border-color:var(--gold)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-#units button{display:grid;grid-template-columns:auto auto;gap:0 8px;align-items:center;text-align:left}#units small{grid-column:2}#units .on{border-color:var(--gold);background:rgba(66,56,34,.92)}kbd{font:600 12px inherit;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--gold)}
+kbd{font:600 12px inherit;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--gold)}
+button:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+#panel{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:grid;gap:8px;justify-items:center;width:min(720px,calc(100vw - 480px));min-width:360px}
+.sel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center}.sel button{padding:6px 11px}.sel button small{margin-left:6px}.queue{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;justify-content:center;min-height:30px;align-items:center}.queue button{padding:3px 9px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;align-items:center}.chips button{padding:4px 9px;font-size:13px}.chips small{margin-left:5px}.on{border-color:var(--gold);background:rgba(66,56,34,.92)}
 #help{left:14px;bottom:14px;font-size:12.5px;color:var(--dim);line-height:1.75}#help b{color:var(--ink);font-weight:600}
-#hud>#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.label{position:absolute;left:0;top:0;display:flex;gap:6px;align-items:center;background:var(--panel);border-bottom:3px solid var(--c);border-radius:4px;padding:2px 8px 2px 5px;font-weight:600;white-space:nowrap}.label .flag{width:21px;height:14px}
+#hud>#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.label{position:absolute;left:0;top:0;display:flex;gap:6px;align-items:center;border:0;border-bottom:3px solid var(--c);border-radius:4px;padding:2px 8px 2px 5px;font-weight:600;white-space:nowrap;pointer-events:auto;overflow:hidden}.label:disabled{opacity:1;pointer-events:none}.label .flag{width:21px;height:14px}.label i{position:absolute;left:0;bottom:0;height:3px;background:var(--gold)}.label.idle span::after{content:'  쉬는 중';color:var(--gold);font-weight:400;font-size:12px}
 #hud>#tip{position:absolute;left:0;top:0;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 11px;min-width:130px;max-width:200px}#tip b,#tip em,#tip small{display:block}#tip em{font-style:normal;color:var(--gold)}
 #toast{left:50%;top:80px;transform:translateX(-50%)}
 #menu{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;background:radial-gradient(circle at 50% 35%,#2c4152,#141d27 75%)}
-#setup{width:min(400px,calc(100vw - 32px));display:grid;gap:14px}h1{font-size:40px;line-height:1.05;margin:0;letter-spacing:-.02em}#setup p{margin:0 0 8px;color:var(--dim)}
+form,.pane{width:min(400px,calc(100vw - 32px));display:grid;gap:14px}h1{font-size:40px;line-height:1.05;margin:0;letter-spacing:-.02em}.pane p{margin:0;color:var(--dim)}.pane h2{font-size:22px;color:var(--ink);margin:0}#error{color:#ffb4a0!important}#people,#waitPeople{list-style:none;margin:0;padding:0;display:grid;gap:4px}#people li,#waitPeople li{padding:6px 10px;border:1px solid var(--line);border-radius:6px}li small{margin-left:8px;color:var(--gold)}li.ai{color:var(--dim)}#code{font-size:34px;font-weight:700;letter-spacing:.14em;line-height:1.1}#roomBox{display:grid;gap:10px}#joinCode{text-transform:uppercase}
 label{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:10px}input,select{font:inherit;color:var(--ink);background:#141d27;border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:100%;min-width:0}.row{display:flex;gap:8px}.row button{flex:none}
-#go{background:var(--gold);color:#241b0b;font-weight:700;font-size:16px;padding:12px;border:0;margin-top:6px}#go:hover{background:#f0cb75}
+#go,#solo{background:var(--gold);color:#241b0b;font-weight:700;font-size:16px;padding:12px;border:0;margin-top:6px}#go:hover,#solo:hover{background:#f0cb75}
 </style></head><body>
 <canvas id="scene"></canvas>
 <div id="hud" hidden>
   <div id="labels"></div><div id="me" class="panel"></div><div id="nations" class="panel"></div>
-  <div id="top" class="panel"><span id="explored"></span><small id="seedShow"></small><button id="menuBtn">새 게임</button></div>
-  <div id="help" class="panel"><b>왼쪽 클릭</b> 유닛 선택<br><b>오른쪽 클릭</b> 이동<br><b>드래그 / WASD</b> 화면 이동<br><b>휠</b> 확대와 축소<br><b>Q E / 오른쪽 드래그</b> 회전<br><b>Space</b> 수도로, <b>G</b> 격자</div>
-  <div id="units"></div><canvas id="mini"></canvas><div id="toast" class="panel" hidden></div><div id="tip" hidden></div>
+  <div id="top" class="panel"><span id="explored"></span><small id="seedShow"></small><button id="menuBtn">나가기</button></div>
+  <div id="help" class="panel"><b>왼쪽 클릭</b> 유닛과 도시 선택<br><b>오른쪽 클릭</b> 유닛 이동<br><b>B</b> 개척자로 도시 세우기<br><b>드래그 / WASD</b> 화면 이동<br><b>휠</b> 확대와 축소, <b>Q E</b> 회전<br><b>Space</b> 수도로, <b>G</b> 격자</div>
+  <div id="panel"></div><canvas id="mini"></canvas><div id="toast" class="panel" hidden></div><div id="tip" hidden></div>
 </div>
-<div id="menu"><form id="setup"><h1>World War Era</h1><p>1단계 맵 체험판입니다. 혼자서 맵을 탐험할 수 있습니다.</p>
-  <label>맵 크기<select id="size"></select></label><label>맵 종류<select id="type"></select></label>
-  <label>국가 수<select id="players"><option>2<option>3<option selected>4<option>5<option>6</select></label>
-  <label>맵 시드<span class="row"><input id="seed" maxlength="16" autocomplete="off" spellcheck="false"><button type="button" id="reroll">바꾸기</button></span></label>
-  <button id="go">시작</button></form></div>
+<div id="menu">
+  <div class="pane" id="home"><h1>World War Era</h1><p>가상 국가를 이끌고 땅을 탐험하며 도시를 넓혀 보세요.</p><p id="error" role="alert" hidden></p>
+    <label>내 이름<input id="name" maxlength="12" autocomplete="off" placeholder="친구에게 보일 이름"></label>
+    <button id="solo">혼자 하기 (AI 상대)</button><button id="host">친구와 할 방 만들기</button>
+    <form id="join" class="row"><input id="joinCode" maxlength="5" autocomplete="off" spellcheck="false" placeholder="방 코드 5글자" aria-label="방 코드"><button>들어가기</button></form></div>
+  <form class="pane" id="setup" hidden><h2 id="setupTitle"></h2>
+    <div id="roomBox"><p>친구에게 아래 코드나 초대 주소를 보내세요.</p><div class="row" style="align-items:center;justify-content:space-between"><span id="code"></span><button type="button" id="copy">초대 주소 복사</button></div><ul id="people"></ul></div>
+    <label>맵 크기<select id="size"></select></label><label>맵 종류<select id="type"></select></label><label>국가 수<select id="players"></select></label>
+    <label>맵 시드<span class="row"><input id="seed" maxlength="16" autocomplete="off" spellcheck="false"><button type="button" id="reroll">바꾸기</button></span></label>
+    <p>빈자리는 AI 국가가 맡습니다.</p><button id="go">시작</button><button type="button" class="back">뒤로</button></form>
+  <div class="pane" id="waiting" hidden><h2 id="waitText"></h2><ul id="waitPeople"></ul><button class="back">나가기</button></div>
+</div>
 <script>__SCRIPT__</script></body></html>

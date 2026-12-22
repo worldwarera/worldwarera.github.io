@@ -4,9 +4,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
-import { moveCost } from './sim.js';
+import { flagCanvas } from './flags.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
+const POLES = { scout: [-0.13, 0.6, 0], warrior: [0, 0.7, -0.16], settler: [-0.05, 0.6, -0.1] };
 const FOG_COLOR = '#1b2733';
 const SUB = 4;
 
@@ -24,7 +25,7 @@ export function createView(canvas) {
 
   const U = { uFog: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLines: { value: 1 }, uFogColor: { value: new THREE.Color(FOG_COLOR) } };
   const cam = { x: 0, z: 0, dist: 17, yaw: 0, tx: 0, tz: 0, tdist: 17, tyaw: 0 };
-  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), selectRing, hoverRing, pathLine, disposables = [];
+  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), selectRing, hoverRing, pathLine, disposables = [], flagMats, borderMats, flags, cityGroup, cityRev, knownRev, propMat, propAt, cleared;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
   function fogged(material, { grid = false, water = false } = {}) {
@@ -158,37 +159,51 @@ export function createView(canvas) {
     gem: () => mergeGeometries([[0, 0.3, 0, '#5ad1e8'], [0.1, 0.2, 0.06, '#8a6cf0'], [-0.09, 0.22, 0.05, '#43b7d8']].map(([x, h, z, c]) => cyl(0, 0.05, h, 5, x, h / 2, z, c))),
   };
   function buildProps() {
-    const { map } = G, rng = makeRng(map.seed + 77), lists = {};
-    const put = (key, x, y, z, s, r) => (lists[key] ??= []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s)));
-    const taken = new Set(G.cities.map(c => c.tile));
+    const { map } = G, rng = makeRng(map.seed + 77), lists = {}, tiles = {};
+    const put = (id, key, x, y, z, s, r) => { (tiles[key] ??= []).push(id); (lists[key] ??= []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s))); };
     for (let id = 0; id < map.terrain.length; id++) {
       const o = center(map, id), res = RESOURCES[map.resource[id]], shown = res && res.era === 0;
-      if (map.feature[id] && !taken.has(id)) for (let i = 0; i < 9; i++) {
+      if (map.feature[id]) for (let i = 0; i < 9; i++) {
         const a = i * 2.4 + rng.next(), d = Math.sqrt((i + 0.6) / 9) * 0.74; if (d < 0.38 || (shown && Math.sin(a) > 0.2 && d < 0.6)) continue; // 가운데는 유닛 자리
-        const dx = Math.cos(a) * d, dz = Math.sin(a) * d; put(map.feature[id] === 2 ? 'palm' : 'pine', o.x + dx, groundAt(id, dx, dz) - 0.02, o.z + dz, rng.range(0.8, 1.25), rng.next() * 6);
+        const dx = Math.cos(a) * d, dz = Math.sin(a) * d; put(id, map.feature[id] === 2 ? 'palm' : 'pine', o.x + dx, groundAt(id, dx, dz) - 0.02, o.z + dz, rng.range(0.8, 1.25), rng.next() * 6);
       }
-      if (shown) { const dx = isWater(map, id) ? 0 : 0.1, dz = isWater(map, id) ? 0 : 0.48; put(res.key, o.x + dx, isWater(map, id) ? 0 : groundAt(id, dx, dz), o.z + dz, 1, rng.range(-0.5, 0.5)); }
+      if (shown) { const dx = isWater(map, id) ? 0 : 0.1, dz = isWater(map, id) ? 0 : 0.48; put(id, res.key, o.x + dx, isWater(map, id) ? 0 : groundAt(id, dx, dz), o.z + dz, 1, rng.range(-0.5, 0.5)); }
     }
-    const mat = lambert({ vertexColors: true });
+    propAt = new Map(); cleared = new Set();
     for (const key in lists) {
-      const g = MODELS[key](), m = new THREE.InstancedMesh(g, mat, lists[key].length); lists[key].forEach((x, i) => m.setMatrixAt(i, x));
+      const g = MODELS[key](), m = new THREE.InstancedMesh(g, propMat, lists[key].length); lists[key].forEach((x, i) => { m.setMatrixAt(i, x); const id = tiles[key][i]; if (!propAt.has(id)) propAt.set(id, []); propAt.get(id).push([m, i]); });
       m.castShadow = m.receiveShadow = true; m.frustumCulled = false; root.add(m);
     }
   }
-  function banner(color, sub, h) { return [cyl(0.014, 0.014, h, 5, 0, h / 2, 0, '#5a4634'), box(0.2, 0.13, 0.015, 0.11, h - 0.08, 0, color), box(0.2, 0.035, 0.018, 0.11, h - 0.08, 0, sub)]; }
+  const pole = h => cyl(0.014, 0.014, h, 5, 0, h / 2, 0, '#5a4634');
+  // 깃발은 국가별 도안을 그대로 그린 천. 항상 보는 쪽을 향한다.
+  function makeFlag(owner, width, top) {
+    const g = new THREE.PlaneGeometry(width, width * 2 / 3, 8, 1).translate(width / 2, 0, 0), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) / width * 6) * width * 0.05);
+    const m = new THREE.Mesh(g, flagMats[owner]); m.position.y = top - width / 3; flags.add(m); return m;
+  }
+  function buildFlagMaterials() {
+    flagMats = G.nations.map(n => { const t = new THREE.CanvasTexture(flagCanvas(n)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return fogged(new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, toneMapped: false })); });
+  }
+  function hideProps(tile) { // 도시가 들어선 칸의 나무와 자원 모형을 치운다
+    if (cleared.has(tile)) return; cleared.add(tile); const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const [m, i] of propAt.get(tile) ?? []) { m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; }
+  }
   function buildCities() {
-    const mat = lambert({ vertexColors: true });
+    if (cityGroup) { cityGroup.traverse(o => { flags.delete(o); o.geometry?.dispose(); }); root.remove(cityGroup); }
+    cityGroup = new THREE.Group(); root.add(cityGroup); cityRev = G.cityRev; knownRev = G.knownRev[me];
     for (const c of G.cities) {
-      const nat = G.nations[c.owner], parts = [], o = center(G.map, c.tile), y = groundY(c.tile), rng = makeRng(c.tile + 5);
+      if (!G.known[me].has(c.id)) continue; hideProps(c.tile);
+      const nat = G.nations[c.owner], parts = [], o = center(G.map, c.tile), rng = makeRng(c.tile + 5), n = c.capital ? 9 : 6, big = c.capital ? 1 : 0.8;
       parts.push(cyl(0.6, 0.64, 0.05, 6, 0, 0.0, 0, '#b9a27a'));
-      for (let i = 0; i < 9; i++) {
-        const a = i * 0.7 + 0.2, d = 0.42, s = rng.range(0.12, 0.17), x = Math.cos(a) * d, z = Math.sin(a) * d;
+      for (let i = 0; i < n; i++) {
+        const a = i * Math.PI * 2 / n + 0.2, d = 0.42, s = rng.range(0.12, 0.17), x = Math.cos(a) * d, z = Math.sin(a) * d;
         parts.push(box(s, s * 0.8, s, x, 0.02 + s * 0.4, z, '#ead9b8'), paint(new THREE.ConeGeometry(s * 0.95, s * 0.75, 4).rotateY(Math.PI / 4).translate(x, 0.02 + s * 1.17, z), i % 3 ? '#b5673f' : nat.color));
       }
-      parts.push(box(0.26, 0.24, 0.26, 0, 0.14, 0, '#f2e6cc'), paint(new THREE.ConeGeometry(0.25, 0.2, 4).rotateY(Math.PI / 4).translate(0, 0.36, 0), nat.color), ...banner(nat.color, nat.sub, 0.85));
-      const m = new THREE.Mesh(mergeGeometries(parts), mat); m.position.set(o.x, y, o.z); m.castShadow = m.receiveShadow = true; root.add(m);
-      buildBorder(c.territory, nat.color);
+      parts.push(box(0.26 * big, 0.24 * big, 0.26 * big, 0, 0.02 + 0.12 * big, 0, '#f2e6cc'), paint(new THREE.ConeGeometry(0.25 * big, 0.2 * big, 4).rotateY(Math.PI / 4).translate(0, 0.02 + 0.34 * big, 0), nat.color), pole(1.05));
+      const m = new THREE.Mesh(mergeGeometries(parts), propMat); m.position.set(o.x, groundY(c.tile), o.z); m.castShadow = m.receiveShadow = true; m.add(makeFlag(c.owner, 0.46, 1.04)); cityGroup.add(m);
     }
+    G.nations.forEach((nat, i) => { const t = G.cities.filter(c => c.owner === i && G.known[me].has(c.id)).flatMap(c => c.territory); if (t.length) buildBorder(t, nat.color); });
   }
   function buildBorder(tiles, color) { // 영토 바깥 변에만 띠를 두른다
     const { map } = G, set = new Set(tiles), pos = [];
@@ -198,13 +213,14 @@ export function createView(canvas) {
       const A = v(p, ya, 0.99), B = v(q, yb, 0.99), C = v(p, ya, 0.89), D = v(q, yb, 0.89); pos.push(...A, ...B, ...C, ...B, ...D, ...C);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
-    root.add(new THREE.Mesh(g, fogged(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))));
+    const mat = borderMats[color] ??= fogged(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); cityGroup.add(new THREE.Mesh(g, mat));
   }
   function unitGeometry(kind, nat) {
     const man = (x, z) => [cyl(0.05, 0.075, 0.2, 6, x, 0.14, z, nat.color), ball(0.05, x, 0.29, z, '#e8b98c'), box(0.03, 0.06, 0.03, x - 0.025, 0.03, z, '#4a3a2c'), box(0.03, 0.06, 0.03, x + 0.025, 0.03, z, '#4a3a2c')];
-    if (kind === 'scout') return mergeGeometries([...man(0, 0), cyl(0.012, 0.012, 0.42, 4, 0.1, 0.21, 0, '#6b4a2e'), cyl(0.03, 0.09, 0.05, 6, 0, 0.34, 0, '#4d6b3a'), ...banner(nat.color, nat.sub, 0.55).map(g => g.translate(-0.13, 0, 0))]);
+    if (kind === 'scout') return mergeGeometries([...man(0, 0), cyl(0.012, 0.012, 0.42, 4, 0.1, 0.21, 0, '#6b4a2e'), cyl(0.03, 0.09, 0.05, 6, 0, 0.34, 0, '#4d6b3a'), pole(0.6).translate(-0.13, 0, 0)]);
     const squad = [[0, 0.1], [-0.18, -0.06], [0.18, -0.06]].flatMap(([x, z]) => [...man(x, z), cyl(0.01, 0.01, 0.44, 4, x + 0.085, 0.22, z, '#6b4a2e'), cyl(0, 0.022, 0.06, 4, x + 0.085, 0.46, z, '#cfd6db'), paint(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 8).rotateX(Math.PI / 2).translate(x - 0.05, 0.16, z + 0.075), nat.sub)]);
-    return mergeGeometries([...squad, ...banner(nat.color, nat.sub, 0.68).map(g => g.translate(0, 0, -0.16))]);
+    if (kind === 'settler') return mergeGeometries([...man(-0.14, 0.08), ...man(0.02, 0.14), box(0.26, 0.09, 0.17, 0.12, 0.13, -0.08, '#8a5f3a'), paint(new THREE.CylinderGeometry(0.095, 0.095, 0.24, 7, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI / 2).translate(0.12, 0.17, -0.08), '#efe5cf'), ...[[0.03, 0.02], [0.21, 0.02], [0.03, -0.18], [0.21, -0.18]].map(([x, z]) => paint(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 8).rotateX(Math.PI / 2).translate(x, 0.06, z), '#4a3422')), pole(0.6).translate(-0.05, 0, -0.1)]);
+    return mergeGeometries([...squad, pole(0.7).translate(0, 0, -0.16)]);
   }
   function ring(color, inner, outer, opacity) {
     const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 6, 1, Math.PI / 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, side: THREE.DoubleSide }));
@@ -212,20 +228,22 @@ export function createView(canvas) {
   }
 
   function load(game, player) {
-    if (root) { scene.remove(root); root.traverse(o => o.geometry?.dispose()); disposables.forEach(m => m.dispose()); fogTex.dispose(); }
+    if (root) { scene.remove(root); root.traverse(o => o.geometry?.dispose()); disposables.forEach(m => { m.map?.dispose(); m.dispose(); }); fogTex.dispose(); }
     disposables = []; unitViews = new Map(); G = game; me = player; root = new THREE.Group(); scene.add(root);
     const { map } = G; fogNow = new Float32Array(map.w * map.h);
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
     U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h);
-    buildTerrain(); buildRivers(); buildProps(); buildCities();
+    borderMats = {}; flags = new Set(); cityGroup = null; propMat = lambert({ vertexColors: true });
+    buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
     selectRing = ring('#fff4c2', 0.84, 0.95, 0.95); hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
     root.add(selectRing, hoverRing, pathLine);
-    const home = center(map, G.cities.find(c => c.owner === me).tile);
+    const home = center(map, G.map.starts[me]);
     Object.assign(cam, { x: home.x, z: home.z, tx: home.x, tz: home.z, dist: 26, tdist: 15, yaw: 0, tyaw: 0 });
   }
 
   const v3 = new THREE.Vector3(), ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const unitAt = id => unitViews.get(id)?.position;
   function pick(px, py) { // 화면 좌표 → 타일. 타일 높이를 반영해 몇 번 다시 맞춘다
     ndc.set(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2); ray.setFromCamera(ndc, camera);
     const { origin: o, direction: d } = ray.ray; if (d.y >= -0.01) return -1;
@@ -250,14 +268,22 @@ export function createView(canvas) {
     const s = Math.min(48, cam.dist * 1.15), sx = Math.round(cam.x), sz = Math.round(cam.z);
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
+    if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
+    const alive = new Set(), crowd = new Map();
     for (const u of G.units) {
-      let m = unitViews.get(u.id);
-      if (!m) { m = new THREE.Mesh(unitGeometry(u.kind, G.nations[u.owner]), lambert({ vertexColors: true })); m.scale.setScalar(1.65); m.castShadow = true; m.userData.unit = u.id; root.add(m); unitViews.set(u.id, m); }
-      const p = unitPose(u); m.visible = u.owner === me || fog[u.tile] === 2; m.position.set(p.x, p.y + (p.dir !== null ? Math.abs(Math.sin(U.uTime.value * 9)) * 0.05 : 0), p.z);
-      if (p.dir !== null) { let d = p.dir - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * Math.min(1, dt * 10); }
+      alive.add(u.id); let m = unitViews.get(u.id);
+      if (!m) {
+        m = new THREE.Mesh(unitGeometry(u.kind, G.nations[u.owner]), propMat); m.scale.setScalar(1.65); m.castShadow = true; const [x, top, z] = POLES[u.kind], f = makeFlag(u.owner, 0.24, top); f.position.x = x; f.position.z = z; m.add(f); m.userData.flag = f; root.add(m); unitViews.set(u.id, m);
+      }
+      const p = unitPose(u), still = p.dir === null, k = still ? crowd.get(u.tile) ?? 0 : 0; if (still) crowd.set(u.tile, k + 1);
+      const inCity = still && G.cities.some(c => c.tile === u.tile), a = k * 2.1 + 0.9, off = inCity ? 0.62 : k ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
+      m.visible = u.owner === me || fog[u.tile] === 2; m.position.set(p.x + Math.cos(a) * off, p.y + (still ? 0 : Math.abs(Math.sin(U.uTime.value * 9)) * 0.05), p.z + Math.sin(a) * off);
+      if (!still) { let d = p.dir - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * Math.min(1, dt * 10); }
     }
+    for (const [id, m] of unitViews) if (!alive.has(id)) { root.remove(m); flags.delete(m.userData.flag); m.geometry.dispose(); m.userData.flag.geometry.dispose(); unitViews.delete(id); }
+    for (const f of flags) f.rotation.y = cam.yaw - f.parent.rotation.y;
     const su = G.units.find(u => u.id === selected); selectRing.visible = !!su;
-    if (su) { const p = unitPose(su); selectRing.position.set(p.x, p.y + 0.06, p.z); selectRing.scale.setScalar(0.72 + Math.sin(U.uTime.value * 4) * 0.02); }
+    if (su) { const p = unitViews.get(su.id).position; selectRing.position.set(p.x, p.y + 0.06, p.z); selectRing.scale.setScalar(0.72 + Math.sin(U.uTime.value * 4) * 0.02); }
     pathLine.visible = !!su && su.path.length > 0;
     if (pathLine.visible) pathLine.geometry.setFromPoints(su.path.map(t => { const c = center(G.map, t); return new THREE.Vector3(c.x, (fog[t] ? groundY(t) : 0) + 0.1, c.z); }));
     hoverRing.visible = hover >= 0; if (hover >= 0) { const c = center(G.map, hover); hoverRing.position.set(c.x, (fog[hover] ? Math.min(0.7, groundY(hover)) : 0) + 0.05, c.z); }
@@ -266,7 +292,7 @@ export function createView(canvas) {
   function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
   resize();
   return {
-    load, frame, pick, project, resize, cam, unitPose, groundY, renderer,
+    load, frame, pick, unitAt, project, resize, cam, unitPose, groundY, renderer,
     toggleGrid: () => (U.uLines.value = U.uLines.value ? 0 : 1),
     clampCam() { const { map } = G; cam.tx = THREE.MathUtils.clamp(cam.tx, 0, map.w * SQ3); cam.tz = THREE.MathUtils.clamp(cam.tz, 0, map.h * 1.5); cam.tdist = THREE.MathUtils.clamp(cam.tdist, 6, 55); },
   };
