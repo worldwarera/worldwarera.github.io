@@ -8,7 +8,7 @@ import { makeNations } from './names.js';
 import { makeRng, hashSeed } from './rng.js';
 import { ERAS, UNITS, TECHS, SPEEDS } from './data.js';
 import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKey } from './mapgen.js';
-import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from './tutorial.js';
+import { createTutorial, enterStep, goalsOf, nowOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
 import { esc, icon, topHtml, techHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
 import { diplomacyHtml, religionHtml, newDeal, counterDeal, extendDeal, editDeal } from './envoy.js';
@@ -107,19 +107,45 @@ function put(id, html) { // 바뀐 때만 고쳐 쓰고, 스크롤과 초점은 
   shown[id] = html; el.innerHTML = html; if (keep) { const k = el.querySelector('[data-keep]'); if (k) k.scrollTop = keep; } if (x) el.querySelector('.tree').scrollLeft = x; if (tag) el.querySelector(tag)?.focus({ preventScroll: true });
 }
 // ---------- 튜토리얼 ----------
-const ctx = () => ({ sel, city, panel, cam: view.cam, touch });
-let pointed = ''; function go(i) { if (i >= STEPS.length) return; if (STEPS[i].close) setPanel(''); city = 0; enterStep(tutor, i, ctx()); const m = STEPS[i].mark?.(tutor, G, ctx()); if (m !== null && m !== undefined) look(m); paintAt = 0; }
+const ctx = () => ({ sel, city, panel, cam: view.cam, touch, armed, deal });
+const NEXT = '[data-ui="tutorNext"]', seen = q => [...document.querySelectorAll(q)].find(e => !e.disabled && e.offsetParent);
+let aim = null, aimKey = '', lostAt = 0, stepAt = 0; // 지금 화살표로 가리킬 곳: { q: 선택자 } 단추, { tile } 땅, { gesture } 손짓
+function go(i) { if (i >= STEPS.length) return; if (STEPS[i].close) setPanel(''); city = 0; enterStep(tutor, i, ctx()); aimKey = ''; stepAt = performance.now(); $('tutor').scrollTop = 0; const t = nowOf(tutor, ctx())?.tile; if (t >= 0) look(t); paintAt = 0; }
 function paintTutor(now) {
-  $('tutor').hidden = !tutor; $('beacon').hidden = true; if (!tutor) return; const st = STEPS[tutor.at], goals = goalsOf(tutor, ctx()), done = goals?.every(g => g[1]);
-  if (done && !st.hold && !tutor.wait) tutor.wait = now + 1300; if (tutor.wait && now > tutor.wait) { go(tutor.at + 1); return; }
-  put('tutor', `<header><small>튜토리얼 ${tutor.at + 1}/${STEPS.length}</small><span class="bar"><i style="width:${(tutor.at + 1) / STEPS.length * 100}%"></i></span></header><h2>${st.title}</h2>${st.text(tutor, G, ctx()).map(t => `<p>${t}</p>`).join('')}${goals ? `<ul>${goals.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${t}</li>`).join('')}</ul>` : ''}<div class="btns">${st.last ? '<button class="main" data-ui="tutorSolo">혼자 하기로 시작</button><button data-ui="quit">메뉴로</button>' : done && st.hold ? '<button class="main" data-ui="tutorNext">다음</button>' : done ? '<b class="good">잘했어요!</b>' : goals ? '<button data-ui="tutorNext">건너뛰기</button>' : '<button class="main" data-ui="tutorNext">다음</button>'}</div>`);
+  $('tutor').hidden = !tutor; if (!tutor) { aim = null; return; } const st = STEPS[tutor.at], goals = goalsOf(tutor, ctx()); if (!tutor.done && goals?.every(g => g[1])) { tutor.done = true; stepAt = now; $('tutor').scrollTop = 0; } const { done } = tutor;
+  if (done && !st.after && !tutor.wait) tutor.wait = now + 1300; if (tutor.wait && now > tutor.wait) { go(tutor.at + 1); return; }
+  const d = done || !goals ? null : nowOf(tutor, ctx()), hit = d?.press?.find(([q]) => seen(q)), say = d?.wait ?? d?.say ?? (hit ?? d?.press?.[0])?.[1] ?? '', read = !goals || done && st.after, last = read && !st.last ? '다 읽었으면 <b>다음</b>을 눌러요' : '';
+  put('tutor', `<header><small>튜토리얼 ${tutor.at + 1}/${STEPS.length}</small><span class="bar"><i style="width:${(tutor.at + 1) / STEPS.length * 100}%"></i></span></header><h2 class="${done ? 'good' : ''}">${done ? '잘했어요!' : st.title}</h2>${(done && st.after ? st.after : st.text)(tutor, G, ctx()).map(t => `<p>${t}</p>`).join('')}${goals?.length > 1 && !done ? `<ul>${goals.map(([t, ok]) => `<li class="${ok ? 'ok' : ''}">${t}</li>`).join('')}</ul>` : ''}${say || last ? `<div class="todo ${d?.wait ? 'wait' : ''}"><small>${d?.wait ? '잠깐 기다려요' : '지금 할 일'}</small><span>${say || last}</span></div>` : ''}<div class="btns">${st.last ? '<button class="main" data-ui="tutorSolo">혼자 하기로 시작</button><button data-ui="quit">메뉴로</button>' : read ? '<button class="main" data-ui="tutorNext">다음</button>' : done ? '' : '<button class="skip" data-ui="tutorNext">건너뛰기</button>'}</div>`);
   document.body.style.setProperty('--th', $('tutor').offsetHeight + 'px');
-  for (const e of document.querySelectorAll('.point')) e.classList.remove('point');
-  if (!done) for (const p of st.point ?? []) { const q = typeof p === 'function' ? p(tutor, G) : p, found = [...document.querySelectorAll(q)].filter(e => !e.disabled && e.offsetParent); if (found.length) { (p === '.stat' ? found : found.slice(0, 1)).forEach(e => e.classList.add('point')); if (pointed !== tutor.at + q) { pointed = tutor.at + q; found[0].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } break; } }
+  aim = hit ? { q: hit[0], say } : d?.tile >= 0 ? { tile: d.tile, say } : d?.gesture ? { gesture: d.gesture, say } : read && !st.last ? { q: NEXT, say: '다 읽었으면 여기', soft: true, ...(now - stepAt < 7000 && st.show ? { show: st.show, showSay: st.showSay } : {}) } : null;
+  const cover = aim && !aim.gesture && !aim.soft && covered(aim); if (cover) aim = { q: cover, say: '먼저 이 창을 닫아요' };
+  const key = aim ? tutor.at + (aim.q ?? '') + (aim.tile ?? '') : ''; if (key !== aimKey) { aimKey = key; lostAt = 0; if (aim?.q && !aim.soft) seen(aim.q)?.scrollIntoView({ block: 'center', inline: 'nearest' }); else if (aim?.tile >= 0 && !onView(aim.tile)) look(aim.tile); }
+  else if (aim?.soft) { if (now - stepAt > 7000) { stepAt = -Infinity; if (clipped(seen(NEXT))) seen(NEXT).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } } // 긴 설명은 읽을 시간을 준 뒤에 단추를 보여 준다
+  else if (aim?.q && clipped(seen(aim.q))) { lostAt ||= now; if (now - lostAt > 2500) { lostAt = 0; seen(aim.q).scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } } else lostAt = 0; // 목록을 밀어서 놓치면 다시 데려온다
 }
-function paintBeacon() { // 가야 할 칸 위의 화살표. 화면 밖이면 가장자리에 붙인다
-  const t = tutor && !tutor.wait ? STEPS[tutor.at].mark?.(tutor, G, ctx()) : null, el = $('beacon'), off = t === null || t === undefined || !!panel; el.hidden = off; if (off) return;
-  const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + 1.5, o.z); if (!p) { el.hidden = true; return; } el.style.transform = `translate(${Math.max(innerWidth > 900 ? 390 : 30, Math.min(innerWidth - 40, p.x))}px,${Math.max(100, Math.min(innerHeight - 140, p.y))}px)`;
+const spotOf = t => { const o = center(G.map, t); return view.project(o.x, view.groundY(t), o.z); };
+const free = () => { const wide = innerWidth > 820, side = innerHeight <= 500 && innerWidth > innerHeight, t = $('tutor').getBoundingClientRect(); return { l: wide || side ? t.right + 24 : 24, r: innerWidth - (touch ? 110 : 40), t: wide || side ? 130 : t.bottom + 110, b: innerHeight - (side ? 40 : 130) }; }; // 안내 카드에 가리지 않는 땅
+const onView = t => { const p = spotOf(t), f = free(); return p && p.x > f.l && p.x < f.r && p.y > f.t && p.y < f.b; };
+function clipped(e) { const r = e.getBoundingClientRect(); for (let p = e.parentElement; p && p !== $('hud'); p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflow)) { const o = p.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (x < o.left || x > o.right || y < o.top || y > o.bottom) return true; } return false; }
+function covered(a) { // 눌러야 할 곳이 다른 창에 가려져 있으면 그 창의 닫기 단추
+  const e = a.q && seen(a.q), r = e?.getBoundingClientRect(), p = e ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : spotOf(a.tile); if (!p) return ''; const top = document.elementFromPoint(p.x, p.y); if (!top) return panel && !e ? '[data-ui="closePanel"]' : '';
+  if (panel && !$('panel').contains(e) && ($('panel').contains(top) || !e)) return '[data-ui="closePanel"]'; return city && !$('city').contains(e) && $('city').contains(top) ? '[data-ui="close"]' : '';
+}
+function placeAim() { // 화살표와 테두리는 매 순간 따라다닌다
+  const box = $('spot'), el = $('aim'), hide = () => { box.hidden = el.hidden = true; }; if (!aim || !tutor || !$('over').hidden) return hide(); const W = innerWidth, H = innerHeight; let r, side, say = aim.say, cls = '';
+  if (aim.gesture) { const f = free(); box.hidden = true; r = { left: (f.l + f.r) / 2, right: (f.l + f.r) / 2, top: (f.t + f.b) / 2, bottom: (f.t + f.b) / 2 }; side = aim.gesture; }
+  else if (aim.tile >= 0) {
+    const p = spotOf(aim.tile), f = free(), x = p ? Math.max(f.l, Math.min(f.r, p.x)) : W / 2, y = p ? Math.max(f.t - 40, Math.min(f.b + 40, p.y)) : f.b, off = !p || Math.hypot(p.x - x, p.y - y) > 30, o = center(G.map, aim.tile), q = view.project(o.x + SQ3 / 2, view.groundY(aim.tile), o.z), w = p && q ? Math.max(34, Math.hypot(q.x - p.x, q.y - p.y) * 2) : 0;
+    if (off) { r = { left: x, right: x, top: y, bottom: y }; side = !p || Math.abs(p.y - y) >= Math.abs(p.x - x) ? p && p.y < y ? 'below' : 'above' : p.x < x ? 'right' : 'left'; say = '이쪽이에요. 화면을 움직여요'; box.hidden = true; }
+    else { r = { left: p.x - w / 2, right: p.x + w / 2, top: p.y - w * 0.32, bottom: p.y + w * 0.32 }; side = 'above'; cls = 'ground'; }
+  } else {
+    const e = seen(aim.show ?? aim.q), all = aim.show ? [...document.querySelectorAll(aim.show)].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()) : e && !clipped(e) ? [e.getBoundingClientRect()] : []; if (!all.length) return hide();
+    r = { left: Math.min(...all.map(a => a.left)) - 5, right: Math.max(...all.map(a => a.right)) + 5, top: Math.min(...all.map(a => a.top)) - 5, bottom: Math.max(...all.map(a => a.bottom)) + 5 }; say = aim.showSay ?? say; cls = aim.soft ? 'soft' : 'dim';
+    const room = { below: H - r.bottom > 135, above: r.top > 135, right: W - r.right > 270, left: r.left > 270 }; side = (aim.show ? ['right'] : $('city').contains(e) || $('tools').contains(e) || aim.soft ? ['right', 'left', 'above', 'below'] : ['below', 'above', 'right', 'left']).find(k => room[k]) ?? (aim.show ? 'right' : 'above');
+  }
+  if (cls) { box.hidden = false; box.className = cls; Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.right - r.left + 'px', height: r.bottom - r.top + 'px' }); }
+  if (aim.show && innerWidth <= 820) { el.hidden = true; return; } el.hidden = false; el.className = side; if (el.dataset.say !== say) { el.dataset.say = say; el.lastElementChild.innerHTML = say; } el.lastElementChild.hidden = !say;
+  const x = side === 'right' ? r.right : side === 'left' ? r.left : (r.left + r.right) / 2, y = side === 'below' ? r.bottom : side === 'above' ? r.top : (r.top + r.bottom) / 2, w = el.lastElementChild.offsetWidth / 2 + 8; el.style.transform = `translate(${x}px,${y}px)`; el.style.setProperty('--dx', (side === 'right' || side === 'left' ? 0 : Math.max(w - x, Math.min(W - w - x, 0))) + 'px');
 }
 let monk = -1; // 새로 부른 선교사를 바로 고르려고 기억해 둔 번호
 let labels = [], labelSig = '', paintAt = 0, miniAt = 0;
@@ -274,7 +300,7 @@ function loop(now) {
   hover = mouse && !drag ? view.pick(mouse.x, mouse.y) : -1;
   view.frame(dt, { selected: sel, hover }); tooltip();
   const far = view.cam.dist > 40; for (const { tile, el } of labels) { const o = center(G.map, tile), p = view.project(o.x, view.groundY(tile) + 1.35, o.z), off = !p || p.x < -120 || p.y < -20 || p.x > innerWidth + 120 || p.y > innerHeight + 60; if (el.hidden !== off) el.hidden = off; if (!off) el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%) scale(${far ? 0.8 : 1})`; }
-  paintBeacon(); const w = view.cam.dist * 1.25; Object.assign($('eye').style, { left: (view.cam.x / (G.map.w * SQ3) * 100) + '%', top: (view.cam.z / (G.map.h * 1.5) * 100) + '%', width: (w / (G.map.w * SQ3) * 100) + '%', height: (w * 0.6 / (G.map.h * 1.5) * 100) + '%' });
+  placeAim(); const w = view.cam.dist * 1.25; Object.assign($('eye').style, { left: (view.cam.x / (G.map.w * SQ3) * 100) + '%', top: (view.cam.z / (G.map.h * 1.5) * 100) + '%', width: (w / (G.map.w * SQ3) * 100) + '%', height: (w * 0.6 / (G.map.h * 1.5) * 100) + '%' });
 }
 requestAnimationFrame(loop);
 const hash = location.hash; if (hash.startsWith('#r=')) { try { $('roomName').value = cleanRoom(decodeURIComponent(hash.slice(3))); $('fixed').classList.add('call'); } catch { /* 잘못된 주소 */ } } else if (cleanCode(hash).length === 5) { $('joinCode').value = cleanCode(hash); $('join').classList.add('call'); }
