@@ -3,8 +3,9 @@ import { Peer } from 'peerjs';
 import { command, cleanOpts, createGame } from './sim.js';
 import { snapshotFor } from './sync.js';
 
-export const VERSION = '0.5.3', MAX_HUMANS = 8;
-const PREFIX = 'worldwarera-', DEAD_MS = 15000;
+export const VERSION = '0.5.4', MAX_HUMANS = 8;
+const PREFIX = 'worldwarera-', DEAD_MS = 30000, QUIET_MS = 20000; // 이만큼 소식이 없으면 끊긴 것으로 본다. 방장은 참가자보다 더 오래 기다린다
+const SIGNAL = ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']; // 연결 서버만 끊긴 경우. 이미 이어진 친구와는 계속 통한다
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
 function peerOptions() { // ?peer=호스트:포트 는 개발용 연결 서버
   const local = new URLSearchParams(location.search).get('peer'), o = { config: { iceServers: STUN } };
@@ -24,7 +25,7 @@ const errText = e => ERR[e.type] || '연결하지 못했습니다. 잠시 뒤 �
 
 export function hostRoom({ name, opts, on, fixed = '', onTaken }) {
   const seats = [{ name: cleanName(name), token: null, conn: null, human: true }]; // 순서가 곧 국가 번호
-  let G = null, code = newCode(), peer, closed = false, settings = cleanOpts(opts), tries = 0;
+  let G = null, code = newCode(), peer, closed = false, opened = false, settings = cleanOpts(opts), tries = 0, synced = Date.now();
   const send = (s, m) => { if (s.conn?.open) try { s.conn.send(m); } catch { /* 끊긴 연결은 아래에서 정리된다 */ } };
   const people = () => seats.map(s => ({ name: s.name, human: s.human }));
   const lobby = () => { seats.forEach((s, i) => send(s, { t: 'lobby', people: people(), you: i, opts: settings })); on.lobby(people(), settings); };
@@ -38,7 +39,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken }) {
     const no = why => { try { conn.send({ t: 'no', why }); } catch { /* 이미 닫힘 */ } setTimeout(() => conn.close(), 500); };
     if (m.v !== VERSION) return no('게임 버전이 서로 다릅니다. 둘 다 새로고침해 주세요.');
     const id = String(m.token ?? '').slice(0, 40), mine = id && seats.find(s => s.token === id);
-    if (mine) { const old = mine.conn; mine.conn = conn; mine.seen = Date.now(); mine.human = true; if (old && old !== conn) old.close(); if (G) { begin(mine); seats.forEach(x => send(x, { t: 'people', people: people() })); on.people(people(), `${mine.name} 님이 돌아왔습니다`); } else lobby(); return; }
+    if (mine) { const old = mine.conn; mine.conn = conn; mine.seen = Date.now(); mine.human = true; if (old && old !== conn) { try { old.send({ t: 'no', why: '다른 창에서 같은 자리에 들어왔습니다.' }); } catch { /* 이미 끊긴 연결 */ } setTimeout(() => old.close(), 500); } if (G) { begin(mine); seats.forEach(x => send(x, { t: 'people', people: people() })); on.people(people(), `${mine.name} 님이 돌아왔습니다`); } else lobby(); return; }
     if (seats.some(s => s.conn === conn)) return;
     if (G) return no('이미 게임이 시작된 방입니다.');
     if (seats.length >= Math.min(MAX_HUMANS, settings.players)) return no('방이 가득 찼습니다.');
@@ -46,17 +47,17 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken }) {
   }
   function open() {
     peer = new Peer(fixed ? fixedId(fixed) : PREFIX + code, peerOptions());
-    peer.on('open', () => { if (!closed) { on.code(fixed || code); lobby(); } });
+    peer.on('open', () => { if (!closed) { if (opened) return; opened = true; on.code(fixed || code); lobby(); } });
     peer.on('disconnected', () => { if (!closed) setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
     peer.on('connection', conn => {
       conn.on('data', m => {
-        if (!m || typeof m !== 'object') return; const s = seats.find(x => x.conn === conn); if (s) s.seen = Date.now();
+        if (!m || typeof m !== 'object') return; const s = seats.find(x => x.conn === conn); if (s) s.seen = Date.now(); if (m.t === 'ping') { if (conn.open) conn.send({ t: 'pong' }); return; } // 대기실에서는 보낼 소식이 없으므로 대답이라도 해야 참가자가 끊긴 줄 알지 않는다
         if (m.t === 'hello') hello(conn, m);
         else if (m.t === 'cmd' && s && G) { const why = command(G, seats.indexOf(s), m.c); s.force = true; if (why) send(s, { t: 'msg', m: why }); }
       });
       conn.on('close', () => drop(conn)); conn.on('error', () => drop(conn));
     });
-    peer.on('error', e => { if (closed) return; if (e.type === 'unavailable-id' && fixed) { if (G) return; closed = true; peer.destroy(); onTaken(); } else if (e.type === 'unavailable-id' && tries++ < 5) { peer.destroy(); code = newCode(); open(); } else if (!['peer-unavailable', 'webrtc'].includes(e.type)) on.error(errText(e)); });
+    peer.on('error', e => { if (closed || opened && [...SIGNAL, 'unavailable-id'].includes(e.type)) return; if (e.type === 'unavailable-id' && fixed) { if (G) return; closed = true; peer.destroy(); onTaken(); } else if (e.type === 'unavailable-id' && tries++ < 5) { peer.destroy(); code = newCode(); open(); } else if (!['peer-unavailable', 'webrtc'].includes(e.type)) on.error(errText(e)); });
   }
   open();
   return {
@@ -65,7 +66,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken }) {
     again() { G = null; for (let i = seats.length - 1; i > 0; i--) if (!seats[i].conn) seats.splice(i, 1); seats.forEach(s => { s.human = true; }); lobby(); }, // 같은 사람들과 대기실로
     isAI: p => !seats[p]?.human,
     sync() { // 0.2초마다
-      const now = Date.now();
+      const now = Date.now(); if (now - synced > 3000) for (const s of seats) s.seen = now; synced = now; // 방장 컴퓨터가 잠깐 멈췄다면 참가자 탓이 아니다
       for (const s of seats) {
         if (!s.conn) continue; if (now - s.seen > DEAD_MS) { const c = s.conn; drop(c); c.close(); continue; }
         if (!G || !s.conn.open || (s.conn.dataChannel?.bufferedAmount ?? 0) > 200000) continue; // 밀려 있으면 이번 상태는 건너뛴다
@@ -77,7 +78,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken }) {
 }
 
 export function joinRoom({ code, name, on, fixed = '', onMissing }) {
-  let peer, conn, closed = false, started = false, last = Date.now(), retry = 0, timer;
+  let peer, conn, closed = false, joined = false, last = Date.now(), beat = last, retry = 0, timer;
   const fail = (why, gone = false) => { if (!closed) { stop(); on.error(why, gone); } }; // gone: 방장이 사라진 경우
   const stop = () => { closed = true; clearInterval(timer); setTimeout(() => peer?.destroy(), 100); };
   function connect() {
@@ -86,19 +87,20 @@ export function joinRoom({ code, name, on, fixed = '', onMissing }) {
       if (closed || p !== peer) return; const c = conn = p.connect(fixed ? fixedId(fixed) : PREFIX + code, { reliable: true });
       c.on('open', () => { last = Date.now(); c.send({ t: 'hello', v: VERSION, name: cleanName(name), token: token() }); });
       c.on('data', m => {
-        if (closed || c !== conn || !m) return; last = Date.now(); retry = 0;
+        if (closed || c !== conn || !m) return; last = Date.now(); retry = 0; if (m.t === 'pong') return; joined = true;
         if (m.t === 'no') fail(m.why); else if (m.t === 'bye') fail('방장이 방을 나갔습니다.', true);
-        else { if (m.t === 'start') started = true; else if (m.t === 'lobby') started = false; on.data(m); }
+        else on.data(m);
       });
       c.on('close', () => { if (c === conn) lost(); });
     });
-    p.on('error', e => { if (closed || p !== peer) return; if (started) { if (fixed && e.type === 'peer-unavailable') fail('방장과 연결이 끊겼습니다.', true); else lost(); } else if (e.type === 'peer-unavailable' && onMissing) { stop(); onMissing(); } else fail(errText(e)); });
+    p.on('error', e => { if (closed || p !== peer || conn?.open && SIGNAL.includes(e.type)) return; if (joined) { if (fixed && e.type === 'peer-unavailable') fail('방장과 연결이 끊겼습니다.', true); else lost(); } else if (e.type === 'peer-unavailable' && onMissing) { stop(); onMissing(); } else fail(errText(e)); });
   }
-  function lost() { // 게임 중에 끊기면 몇 번 다시 들어가 본다
-    if (closed) return; if (!started) return fail('방장과 연결이 끊겼습니다.', true); if (retry >= (fixed ? 3 : 6)) return fail('방장과 연결이 끊겼습니다.', true);
+  function lost() { // 한 번 들어간 방에서 끊기면 몇 번 다시 들어가 본다
+    if (closed) return; if (!joined) return fail('방장과 연결이 끊겼습니다.', true); if (retry >= (fixed ? 3 : 6)) return fail('방장과 연결이 끊겼습니다.', true);
     conn = null; retry++; on.wait(); last = Date.now(); setTimeout(() => { if (!closed) connect(); }, 1500);
   }
-  timer = setInterval(() => { if (conn?.open) try { conn.send({ t: 'ping' }); } catch { /* 다음 확인에서 처리 */ } if (Date.now() - last > (started ? 10000 : 20000)) started ? lost() : fail('방에 연결하지 못했습니다. 서로 다른 인터넷에서는 막히는 경우가 있습니다. 한쪽이 휴대폰 핫스팟 같은 다른 인터넷으로 바꿔 다시 해 보세요.'); }, 2000);
+  timer = setInterval(() => { const now = Date.now(); if (now - beat > 5000) last = now; beat = now; // 지도를 펼치느라 화면이 멈췄거나 다른 탭에 있었다면 그동안은 세지 않는다
+    if (conn?.open) try { conn.send({ t: 'ping' }); } catch { /* 다음 확인에서 처리 */ } if (now - last > QUIET_MS) joined ? lost() : fail('방에 연결하지 못했습니다. 서로 다른 인터넷에서는 막히는 경우가 있습니다. 한쪽이 휴대폰 핫스팟 같은 다른 인터넷으로 바꿔 다시 해 보세요.'); }, 2000);
   connect();
   return { cmd(c) { if (conn?.open) conn.send({ t: 'cmd', c }); }, close: stop };
 }
