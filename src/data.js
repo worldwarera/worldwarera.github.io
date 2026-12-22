@@ -1,5 +1,5 @@
 // 게임 내용(시대, 기술, 유닛, 건물, 정치)을 모아 둔 표. 숫자 조절은 여기서 한다.
-export const ERAS = ['원시', '고대', '고전', '중세', '르네상스', '산업', '세계대전', '현대'];
+export const ERAS = ['원시', '고대', '고전', '중세', '르네상스', '근대', '세계대전', '현대'];
 export const ERA_NEED = 4; // 시대마다 기술 5개 중 4개를 연구하면 다음 시대로 간다
 
 // 기술: [키, 이름, 시대, 먼저 필요한 기술]
@@ -42,22 +42,25 @@ export const UNITS = {
   mech: { name: '기계화 보병', str: 115, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
   rocket: { name: '로켓포', str: 95, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
   mbt: { name: '현대 전차', str: 145, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
+  missionary: { name: '선교사', str: 0, speed: 1.1, sight: 2, cost: 0, tech: 'ritual', faith: true }, // 신앙으로만 부른다
 };
 export const KINDS = Object.keys(UNITS);
 
-// 건물: 더하는 값(food prod gold sci cul)과 비율(%). cap 최대 인구, wall 도시 방어
+// 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어
 export const BUILDINGS = {
   granary: { name: '곡물 창고', cost: 34, tech: 'farming', food: 3, text: '식량 +3' },
   quarry: { name: '채석장', cost: 32, tech: 'stone', prod: 2, text: '생산 +2' },
   monument: { name: '기념비', cost: 26, tech: 'fire', cul: 2, text: '문화 +2' },
   walls: { name: '성벽', cost: 50, tech: 'masonry', wall: 14, text: '도시 방어 강화' },
   library: { name: '도서관', cost: 50, tech: 'writing', sci: 2, sciP: 25, text: '과학 +2, +25%' },
-  temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, text: '문화 +3' },
+  shrine: { name: '성소', cost: 24, tech: 'ritual', faith: 2, text: '신앙 +2' },
+  temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, faith: 2, text: '문화 +3, 신앙 +2' },
   market: { name: '시장', cost: 64, tech: 'currency', gold: 3, goldP: 25, text: '금 +3, +25%' },
   aqueduct: { name: '수도교', cost: 80, tech: 'engineering', cap: 7, text: '최대 인구 +7' },
   harbor: { name: '항구', cost: 70, tech: 'sailing', sea: 1, coast: true, text: '바다 칸 식량과 금 +1' },
   workshop: { name: '작업장', cost: 90, tech: 'guild', prod: 3, prodP: 20, text: '생산 +3, +20%' },
-  cathedral: { name: '대성당', cost: 120, tech: 'theology', cul: 6, text: '문화 +6' },
+  monastery: { name: '수도원', cost: 95, tech: 'theology', sci: 3, faith: 3, text: '과학 +3, 신앙 +3' },
+  cathedral: { name: '대성당', cost: 120, tech: 'theology', cul: 6, faith: 4, text: '문화 +6, 신앙 +4' },
   university: { name: '대학', cost: 160, tech: 'printing', sci: 4, sciP: 35, text: '과학 +4, +35%' },
   bank: { name: '은행', cost: 170, tech: 'banking', gold: 5, goldP: 35, text: '금 +5, +35%' },
   theater: { name: '오페라 극장', cost: 180, tech: 'astronomy', cul: 9, culP: 20, text: '문화 +9, +20%' },
@@ -77,11 +80,11 @@ export const PROJECTS = {
 };
 
 // 정치 제도와 정책의 효과: 값은 비율(0.1 = +10%). atk 전투력, growth 인구 증가, upkeep 유지비, settler 개척자 비용, build 건물 생산, army 유닛 생산, wall 도시 방어, rel 다른 국가의 호감
-export const EFFECTS = { food: '식량', prod: '생산', gold: '금', sci: '과학', cul: '문화', atk: '전투력', growth: '인구 증가', upkeep: '유닛 유지비', settler: '개척자 비용', build: '건물 생산', army: '유닛 생산', wall: '도시 방어', heal: '회복 속도', rel: '외교 호감' };
+export const EFFECTS = { food: '식량', prod: '생산', gold: '금', sci: '과학', cul: '문화', atk: '전투력', growth: '인구 증가', upkeep: '유닛 유지비', settler: '개척자 비용', build: '건물 생산', army: '유닛 생산', wall: '도시 방어', heal: '회복 속도', rel: '외교 호감', faith: '신앙', spread: '전도 효과' };
 export const GOVS = {
   tribe: { name: '부족 사회', era: 0, fx: {}, text: '모든 국가의 출발점' },
   chiefdom: { name: '족장제', tech: 'fire', fx: { army: 0.15, growth: 0.1 } },
-  theocracy: { name: '신권 정치', tech: 'ritual', fx: { cul: 0.25, wall: 0.15, sci: -0.05 } },
+  theocracy: { name: '신권 정치', tech: 'ritual', fx: { faith: 0.5, cul: 0.15, wall: 0.15, sci: -0.05 } },
   monarchy: { name: '군주제', tech: 'kingship', fx: { gold: 0.15, wall: 0.2, food: 0.05 } },
   oligarchy: { name: '과두제', tech: 'bronze', fx: { atk: 0.08, prod: 0.08 } },
   republic: { name: '고전 공화정', tech: 'philosophy', fx: { sci: 0.15, cul: 0.1, gold: 0.1, army: -0.1 } },
@@ -101,16 +104,23 @@ export const POLICY_KINDS = { eco: '경제', mil: '군사', soc: '사회' };
 export const POLICIES = {
   gather: { name: '수렵과 채집', kind: 'eco', era: 0, fx: { food: 0.05 } }, barter: { name: '물물교환', kind: 'eco', tech: 'writing', fx: { gold: 0.15 } }, manor: { name: '장원 경제', kind: 'eco', tech: 'feudalism', fx: { food: 0.15, prod: 0.05 } }, mercantile: { name: '중상주의', kind: 'eco', tech: 'banking', fx: { gold: 0.3, rel: -0.1 } }, freemarket: { name: '자유 시장', kind: 'eco', tech: 'industry', fx: { gold: 0.3, sci: 0.1 } }, planned: { name: '계획 경제', kind: 'eco', tech: 'ideology', fx: { prod: 0.3, gold: -0.1 } }, green: { name: '지속 가능 경제', kind: 'eco', tech: 'globalism', fx: { food: 0.2, prod: 0.15, gold: 0.15 } },
   hunters: { name: '사냥꾼 무리', kind: 'mil', era: 0, fx: { army: 0.05 } }, levy: { name: '징집', kind: 'mil', tech: 'kingship', fx: { army: 0.2, food: -0.05 } }, chivalry: { name: '기사도', kind: 'mil', tech: 'steel', fx: { atk: 0.1, heal: 0.5 } }, standing: { name: '상비군', kind: 'mil', tech: 'gunpowder', fx: { atk: 0.1, wall: 0.15 } }, conscript: { name: '국민 개병제', kind: 'mil', tech: 'massarmy', fx: { army: 0.4, upkeep: -0.2 } }, peacekeep: { name: '평화 유지군', kind: 'mil', tech: 'globalism', fx: { wall: 0.3, rel: 0.3, heal: 1 } }, volunteer: { name: '직업 군인제', kind: 'mil', tech: 'computer', fx: { atk: 0.2, upkeep: 0.2 } },
-  elders: { name: '장로 회의', kind: 'soc', era: 0, fx: { cul: 0.05 } }, slavery: { name: '신분제', kind: 'soc', tech: 'bronze', fx: { prod: 0.15, cul: -0.1 } }, academy: { name: '학당', kind: 'soc', tech: 'philosophy', fx: { sci: 0.15 } }, statefaith: { name: '국교', kind: 'soc', tech: 'theology', fx: { cul: 0.25 } }, tolerance: { name: '종교의 자유', kind: 'soc', tech: 'printing', fx: { sci: 0.12, rel: 0.2 } }, education: { name: '의무 교육', kind: 'soc', tech: 'enlighten', fx: { sci: 0.3 } }, suffrage: { name: '보통 선거', kind: 'soc', tech: 'ideology', fx: { cul: 0.25, growth: 0.15 } }, welfare: { name: '복지 국가', kind: 'soc', tech: 'massmedia', fx: { growth: 0.4, food: 0.1, gold: -0.1 } },
+  elders: { name: '장로 회의', kind: 'soc', era: 0, fx: { cul: 0.05 } }, slavery: { name: '신분제', kind: 'soc', tech: 'bronze', fx: { prod: 0.15, cul: -0.1 } }, academy: { name: '학당', kind: 'soc', tech: 'philosophy', fx: { sci: 0.15 } }, statefaith: { name: '국교', kind: 'soc', tech: 'theology', fx: { faith: 0.3, spread: 0.25, cul: 0.15 } }, tolerance: { name: '종교의 자유', kind: 'soc', tech: 'printing', fx: { sci: 0.12, rel: 0.2 } }, education: { name: '의무 교육', kind: 'soc', tech: 'enlighten', fx: { sci: 0.3 } }, suffrage: { name: '보통 선거', kind: 'soc', tech: 'ideology', fx: { cul: 0.25, growth: 0.15 } }, welfare: { name: '복지 국가', kind: 'soc', tech: 'massmedia', fx: { growth: 0.4, food: 0.1, gold: -0.1 } },
 };
 for (const k in GOVS) if (GOVS[k].tech) GOVS[k].era = TECH[GOVS[k].tech].era;
 for (const k in POLICIES) if (POLICIES[k].tech) POLICIES[k].era = TECH[POLICIES[k].tech].era;
 export const fxText = fx => Object.entries(fx).map(([k, v]) => `${EFFECTS[k]} ${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`).join(', ');
 
-export const WIN = { conquest: '정복 승리', science: '과학 승리', culture: '문화 승리', diplomacy: '외교 승리' };
+// 종교: 창시할 때 교리 하나, 신학을 연구한 뒤 하나 더 고른다. 이 종교를 믿는 모든 국가가 효과를 받는다
+export const BELIEFS = {
+  harvest: { name: '풍요', fx: { food: 0.12 } }, diligence: { name: '근면', fx: { prod: 0.1 } }, pilgrim: { name: '순례', fx: { gold: 0.15 } }, wisdom: { name: '깨달음', fx: { sci: 0.12 } }, sacredart: { name: '성스러운 예술', fx: { cul: 0.18 } },
+  charity: { name: '자선', fx: { growth: 0.25 } }, holywar: { name: '성전', fx: { atk: 0.08, army: 0.08 } }, guardian: { name: '수호', fx: { wall: 0.2, heal: 0.5 } }, zeal: { name: '열정', fx: { spread: 0.35, faith: 0.15 } }, harmony: { name: '화합', fx: { rel: 0.3, faith: 0.1 } },
+};
+export const FOUND_FAITH = 45, FAITH_SHARE = 0.65, FAITH_HOLD = 90; // 종교 승리: 살아 있는 국가의 65%가 90초 동안 믿는다
+
+export const WIN = { conquest: '정복 승리', science: '과학 승리', culture: '문화 승리', diplomacy: '외교 승리', religion: '종교 승리' };
 export const CULTURE_GOAL = 80000, VOTE_ERA = 6, VOTE_EVERY = 240, SPEEDS = { fast: ['빠름', 1.5], normal: ['보통', 1], slow: ['느림', 0.7] };
 // 기술 하나가 열어 주는 것들의 이름
 export function unlocks(id) {
   const out = []; for (const t of [UNITS, BUILDINGS, GOVS, POLICIES]) for (const k in t) if (t[k].tech === id) out.push(t[k].name);
-  if (id === 'sailing') out.push('얕은 바다 건너기'); if (id === 'navigation') out.push('먼바다 건너기'); return out;
+  if (id === 'sailing') out.push('얕은 바다 건너기'); if (id === 'ritual') out.push('종교 창시'); if (id === 'theology') out.push('종교 개혁'); if (id === 'navigation') out.push('먼바다 건너기'); return out;
 }

@@ -1,6 +1,7 @@
 // 3D 화면. 게임 상태를 읽기만 하고 바꾸지 않는다.
 import * as THREE from 'three';
-import { MODELS, unitGeometry, cityGeometry, flagAt } from './models.js';
+import { unitGeometry, flagAt } from './models.js';
+import { MODELS, cityGeometry } from './buildings.js';
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
@@ -9,7 +10,7 @@ import { flagCanvas } from './flags.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
 const FOG_COLOR = '#1b2733';
-const SUB = 4, CHUNK = 12, AREA = 24; // 화면 밖 조각은 그리지 않도록 지형과 소품을 나눠 담는다
+const SUB = 4, VERTS = 6 * (SUB + 1) ** 2, CHUNK = 12, AREA = 24; // 화면 밖 조각은 그리지 않도록 지형과 소품을 나눠 담는다
 
 export function createView(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -78,28 +79,30 @@ export function createView(canvas) {
       if (a >= 0 && b >= 0 && map.rivers.has(edgeKey(a, b))) wet = 1;
       return s / c - wet * 0.07;
     };
-    heights = { base, cornerH };
-    let pos = [], col = []; const chunks = new Map(), c0 = new THREE.Color(), c1 = new THREE.Color(), rock = new THREE.Color('#857b70'), snow = new THREE.Color('#f4f7fa'), seabed = new THREE.Color('#2f6f86');
+    // 타일마다 꼭짓점 높이를 적어 둔다. 유닛, 건물, 소품은 모두 이 표(surf)로 실제 땅 위에 선다
+    const ys = new Float32Array(n * VERTS), slot = new Int32Array(n), town = new Map(), chunks = new Map(), c0 = new THREE.Color(), c1 = new THREE.Color(), rock = new THREE.Color('#857b70'), snow = new THREE.Color('#f4f7fa'), seabed = new THREE.Color('#2f6f86');
     const colors = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, new THREE.Color(v)]));
-    for (let id = 0; id < n; id++) {
-      const key = (id % map.w / CHUNK | 0) + ',' + ((id / map.w | 0) / CHUNK | 0); if (!chunks.has(key)) chunks.set(key, [[], []]); [pos, col] = chunks.get(key);
-      const o = center(map, id), t = map.terrain[id], rel = map.relief[id], ch = [0, 1, 2, 3, 4, 5].map(k => cornerH(id, k));
+    const keyOf = id => (id % map.w / CHUNK | 0) + ',' + ((id / map.w | 0) / CHUNK | 0), townColor = new THREE.Color();
+    function shape(id, pos, col) { // 타일 하나의 삼각형을 만들어 넣는다
+      const town_ = town.get(id); if (town_) townColor.set(town_); const o = center(map, id), t = map.terrain[id], rel = map.relief[id], ch = [0, 1, 2, 3, 4, 5].map(k => cornerH(id, k));
       const vert = (k, i, j) => { // 중심에서 꼭짓점 k로 i칸, k+1로 j칸
         const a = i / SUB, b = j / SUB, e = a + b, p = cornerOffset(k), q = cornerOffset(k + 1), x = o.x + p.x * a + q.x * b, z = o.z + p.z * a + q.z * b;
         const edge = e ? (ch[k] * a + ch[(k + 1) % 6] * b) / e : 0, s = THREE.MathUtils.smoothstep(e, 0.4, 1);
         let y = base[id] * (1 - s) + edge * s;
         const inner = 1 - e;
-        if (rel === 2) y += Math.pow(inner, 0.85) * (0.75 + noise2(map.seed, x * 2.6, z * 2.6) * 0.95);
-        else if (rel === 1) y += Math.sin(Math.min(1, inner * 1.5) * Math.PI / 2) * (0.04 + noise2(map.seed + 5, x * 1.9, z * 1.9) * 0.42);
+        if (town_) { const top = base[id] + (rel ? 0.13 : 0.03); y = e > 0.8 ? edge : top - (rel ? 0.05 : 0.01) * e / 0.75; } // 도시 터는 평평하게 고른다
+        else if (rel === 2) y += Math.pow(inner, 0.85) * (0.75 + noise2(map.seed, x * 2.6, z * 2.6) * 0.95);
+        else if (rel === 1) y += (0.12 + noise2(map.seed + 5, o.x * 1.9, o.z * 1.9) * 0.2 + noise2(map.seed + 6, x * 3, z * 3) * 0.07) * (1 - THREE.MathUtils.smoothstep(e, 0.45, 1)); // 위가 넓고 둥근 언덕
         else if (t > T.LAKE) y += inner * noise2(map.seed + 9, x * 2, z * 2) * 0.05;
-        return [x, y, z, e];
+        ys[id * VERTS + (k * (SUB + 1) + i) * (SUB + 1) + j] = y; return [x, y, z, e];
       };
-      const tri = (A, B, C) => {
+      const tri = (A, B, C) => { const paved = town_ && A[3] + B[3] + C[3] < 2.3;
         const x = (A[0] + B[0] + C[0]) / 3, y = (A[1] + B[1] + C[1]) / 3, z = (A[2] + B[2] + C[2]) / 3;
         c0.copy(colors[t]);
         if (t <= T.LAKE) c0.lerp(seabed, THREE.MathUtils.clamp(-y * 2, 0, 1)); else if (y < 0.05) c0.lerp(colors[T.COAST], 0.7);
         if (rel === 2) { c0.lerp(rock, THREE.MathUtils.smoothstep(y, 0.5, 0.8)); c0.lerp(snow, THREE.MathUtils.smoothstep(y, t >= T.TUNDRA ? 0.8 : 1.2, t >= T.TUNDRA ? 1 : 1.4)); }
         else if (rel === 1) c0.lerp(rock, THREE.MathUtils.smoothstep(y, 0.4, 1.1) * 0.55);
+        if (paved) c0.lerp(townColor, 0.8);
         c1.copy(c0).multiplyScalar(0.9 + noise2(map.seed + 3, x * 3.1, z * 3.1) * 0.2);
         for (const v of [A, C, B]) { pos.push(v[0], v[1], v[2]); col.push(c1.r, c1.g, c1.b); }
       };
@@ -108,23 +111,32 @@ export function createView(canvas) {
         for (let i = 0; i < SUB; i++) for (let j = 0; i + j < SUB; j++) { tri(v[i][j], v[i + 1][j], v[i][j + 1]); if (i + j < SUB - 1) tri(v[i + 1][j], v[i + 1][j + 1], v[i][j + 1]); }
       }
     }
+    for (let id = 0; id < n; id++) { const key = keyOf(id); if (!chunks.has(key)) chunks.set(key, { p: [], c: [] }); const t = chunks.get(key); slot[id] = t.p.length; shape(id, t.p, t.c); }
+    // 도시가 생기거나 시대가 바뀌면 그 타일만 다시 빚는다
+    const level = (id, color) => {
+      if (town.get(id) === color) return; town.set(id, color); const p = [], c = [], g = chunks.get(keyOf(id)).g; shape(id, p, c);
+      const nx = [], a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(); for (let i = 0; i < p.length; i += 9) { a.set(p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]); b.set(p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]); d.crossVectors(a, b).normalize(); for (let q = 0; q < 3; q++) nx.push(d.x, d.y, d.z); }
+      for (const [k, v] of [['position', p], ['color', c], ['normal', nx]]) { g.attributes[k].array.set(v, slot[id]); g.attributes[k].needsUpdate = true; }
+    };
+    heights = { base, cornerH, ys, level };
     const ground = lambert({ vertexColors: true }, { grid: true });
-    for (const [p, c] of chunks.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, ground); m.receiveShadow = m.castShadow = true; root.add(m); }
+    for (const t of chunks.values()) { const { p, c } = t; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); t.g = g; const m = new THREE.Mesh(g, ground); m.receiveShadow = m.castShadow = true; root.add(m); }
     const W = map.w * SQ3 + 60, H = map.h * 1.5 + 60, wg = new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2).translate(map.w * SQ3 / 2, 0, map.h * 0.75);
     const water = new THREE.Mesh(wg, fogged(new THREE.MeshLambertMaterial({ color: '#2b86ad', transparent: true, opacity: 0.72 }), { water: true, grid: true })); water.receiveShadow = true; root.add(water);
   }
-  function groundY(id) { // 타일 가운데의 높이
-    const { map } = G, o = center(map, id), rel = map.relief[id];
-    if (isWater(map, id)) return 0;
-    return heights.base[id] + (rel === 1 ? 0.04 + noise2(map.seed + 5, o.x * 1.9, o.z * 1.9) * 0.42 : rel === 0 ? noise2(map.seed + 9, o.x * 2, o.z * 2) * 0.05 : 1.1);
+  const groundY = id => isWater(G.map, id) ? 0 : heights.ys[id * VERTS]; // 타일 가운데의 높이
+  function surf(x, z) { // 화면에 그려진 땅 표면의 높이. 물속이면 음수
+    const { map } = G, id = tileAt(map, x, z); if (id < 0) return 0; const o = center(map, id), dx = x - o.x, dz = z - o.z;
+    for (let k = 0; k < 6; k++) {
+      const p = cornerOffset(k), q = cornerOffset(k + 1), det = p.x * q.z - p.z * q.x, a = (dx * q.z - dz * q.x) / det * SUB, b = (p.x * dz - p.z * dx) / det * SUB; if (a < -1e-6 || b < -1e-6) continue;
+      let i = Math.min(SUB - 1, Math.max(0, a | 0)), j = Math.min(SUB - 1, Math.max(0, b | 0)); if (i + j > SUB - 1) { if (i > j) i = SUB - 1 - j; else j = SUB - 1 - i; }
+      const y = (m, n) => heights.ys[id * VERTS + (k * (SUB + 1) + m) * (SUB + 1) + n], u = Math.min(1, a - i), v = Math.min(1, b - j);
+      return u + v <= 1 || i + j >= SUB - 1 ? y(i, j) + (y(i + 1, j) - y(i, j)) * u + (y(i, j + 1) - y(i, j)) * v : y(i + 1, j + 1) + (y(i, j + 1) - y(i + 1, j + 1)) * (1 - u) + (y(i + 1, j) - y(i + 1, j + 1)) * (1 - v);
+    }
+    return groundY(id);
   }
-  function groundAt(id, dx, dz) { // 가운데에서 조금 벗어난 곳의 대략적인 높이(소품용)
-    const { map } = G, o = center(map, id), x = o.x + dx, z = o.z + dz, e = Math.min(1, Math.hypot(dx, dz) / 0.92), rel = map.relief[id];
-    let edge = 0, sum = 0;
-    for (let k = 0; k < 6; k++) { const c = cornerOffset(k), w = Math.max(0, c.x * dx + c.z * dz) ** 4 + 1e-6; edge += heights.cornerH(id, k) * w; sum += w; }
-    const s = THREE.MathUtils.smoothstep(e, 0.4, 1), y = heights.base[id] * (1 - s) + edge / sum * s, inner = 1 - e;
-    return y + (rel === 1 ? Math.sin(Math.min(1, inner * 1.5) * Math.PI / 2) * (0.04 + noise2(map.seed + 5, x * 1.9, z * 1.9) * 0.42) : inner * 0.02);
-  }
+  // 넓이가 있는 물건을 비탈에 맞춰 기울일 때 쓰는 기울기
+  const slope = (x, z, r) => [(surf(x + r, z) - surf(x - r, z)) / (2 * r), (surf(x, z + r) - surf(x, z - r)) / (2 * r)];
   function buildRivers() {
     const { map } = G, pos = [], w = 0.085, lift = 0.022;
     const dot = (x, y, z) => { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, b = a + Math.PI / 3; pos.push(x, y, z, x + Math.cos(b) * w, y, z + Math.sin(b) * w, x + Math.cos(a) * w, y, z + Math.sin(a) * w); } };
@@ -142,15 +154,16 @@ export function createView(canvas) {
 
   // ---------- 소품 ----------
   function buildProps() {
-    const { map } = G, rng = makeRng(map.seed + 77), lists = {}, tiles = {};
-    const put = (id, key, x, y, z, s, r) => { (tiles[key] ??= []).push(id); (lists[key] ??= []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), r), new THREE.Vector3(s, s, s))); };
+    const { map } = G, rng = makeRng(map.seed + 77), lists = {}, tiles = {}, marks = {};
+    const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Vector3();
+    const put = (id, key, x, y, z, s, r, lean) => { const q = new THREE.Quaternion().setFromAxisAngle(up, r); if (lean) q.premultiply(new THREE.Quaternion().setFromUnitVectors(up, tilt.set(-lean[0], 1, -lean[1]).normalize())); (tiles[key] ??= []).push(id); (lists[key] ??= []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, s, s))); };
     for (let id = 0; id < map.terrain.length; id++) {
       const o = center(map, id), res = RESOURCES[map.resource[id]], shown = !!res;
       if (map.feature[id]) for (let i = 0; i < 9; i++) {
-        const a = i * 2.4 + rng.next(), d = Math.sqrt((i + 0.6) / 9) * 0.74; if (d < 0.38 || (shown && Math.sin(a) > 0.2 && d < 0.6)) continue; // 가운데는 유닛 자리
-        const dx = Math.cos(a) * d, dz = Math.sin(a) * d; put(id, map.feature[id] === 2 ? 'palm' : 'pine', o.x + dx, groundAt(id, dx, dz) - 0.02, o.z + dz, rng.range(0.8, 1.25), rng.next() * 6);
+        const a = i * 2.4 + rng.next(), d = Math.sqrt((i + 0.6) / 9) * 0.74; if (d < 0.38 || (shown && Math.sin(a) > 0.1)) continue; // 가운데는 유닛 자리
+        const dx = Math.cos(a) * d, dz = Math.sin(a) * d; put(id, map.feature[id] === 2 ? 'palm' : 'pine', o.x + dx, surf(o.x + dx, o.z + dz) - 0.03, o.z + dz, rng.range(0.8, 1.25), rng.next() * 6);
       }
-      if (shown) { const dx = isWater(map, id) ? 0 : 0.1, dz = isWater(map, id) ? 0 : 0.48; put(id, res.key, o.x + dx, isWater(map, id) ? 0 : groundAt(id, dx, dz), o.z + dz, 1, rng.range(-0.5, 0.5)); }
+      if (shown) { const wet = isWater(map, id), x = o.x, z = o.z + (wet ? 0 : 0.5); put(id, res.key, x, wet ? 0 : surf(x, z) - 0.01, z, 1, wet ? rng.next() * 6 : rng.range(-0.25, 0.25), wet ? null : slope(x, z, 0.2)); (marks[res.key] ??= []).push([id, x, (wet ? 0 : surf(x, z)) + 0.62, z]); }
     }
     propAt = new Map(); cleared = new Set(); hidden = [];
     for (const key in lists) {
@@ -159,6 +172,19 @@ export function createView(canvas) {
         const m = new THREE.InstancedMesh(g, propMat, list.length); list.forEach((n, i) => { m.setMatrixAt(i, lists[key][n]); const id = tiles[key][n]; if (!propAt.has(id)) propAt.set(id, []); propAt.get(id).push([m, i]); });
         m.computeBoundingSphere(); m.castShadow = m.receiveShadow = true; if (era) { m.visible = false; hidden.push([era, m]); } root.add(m);
       }
+    }
+    buildMarks(marks);
+  }
+  // 자원 위에 떠 있는 둥근 그림표
+  let markMats = [];
+  function buildMarks(marks) {
+    markMats = [];
+    for (const key in marks) {
+      const list = marks[key], res = RESOURCES.find(r => r?.key === key), cv = document.createElement('canvas'); cv.width = cv.height = 96; const c = cv.getContext('2d');
+      c.fillStyle = '#2a2018'; c.beginPath(); c.arc(48, 48, 46, 0, 7); c.fill(); c.fillStyle = '#f4e6c4'; c.beginPath(); c.arc(48, 48, 40, 0, 7); c.fill(); c.font = '50px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(res.icon, 48, 52);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(m => m.slice(1)), 3));
+      const m = new THREE.Points(g, fogged(new THREE.PointsMaterial({ map: t, size: 0.36, alphaTest: 0.5, toneMapped: false }))); m.renderOrder = 3; root.add(m); markMats.push(m.material); if (res.era) { m.visible = false; hidden.push([res.era, m]); }
+      list.forEach((q, i) => { if (!propAt.has(q[0])) propAt.set(q[0], []); propAt.get(q[0]).push([m, i]); });
     }
   }
   // 깃발은 국가별 도안을 그대로 그린 천. 항상 보는 쪽을 향한다.
@@ -171,20 +197,22 @@ export function createView(canvas) {
   }
   function hideProps(tile) { // 도시가 들어선 칸의 나무와 자원 모형을 치운다
     if (cleared.has(tile)) return; cleared.add(tile); const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (const [m, i] of propAt.get(tile) ?? []) { m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; }
+    for (const [m, i] of propAt.get(tile) ?? []) { if (m.isPoints) { m.geometry.attributes.position.setY(i, -99); m.geometry.attributes.position.needsUpdate = true; } else { m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; } }
   }
   // 바뀐 도시와 국경만 다시 만든다
   function buildCities() {
     cityRev = G.cityRev; knownRev = G.knownRev[me]; const alive = new Set(), tiles = G.nations.map(() => []);
     for (const c of G.cities) {
       if (!knows(c)) continue; alive.add(c.id); tiles[c.owner].push(...c.territory); hideProps(c.tile);
-      const era = G.S[c.owner].era, sig = [c.owner, era, Math.min(16, c.pop), c.b.includes('walls'), c.b.includes('bunker')].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
-      const o = center(G.map, c.tile), m = new THREE.Mesh(cityGeometry(c, G.nations[c.owner], era), propMat); m.position.set(o.x, groundY(c.tile), o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m); cityViews.set(c.id, { m, f, sig });
+      const era = G.S[c.owner].era, sig = [c.owner, era, Math.min(16, c.pop), c.b, c.r].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
+      const o = center(G.map, c.tile); heights.level(c.tile, era >= 6 ? '#87888a' : era >= 4 ? '#a59a88' : '#b59c70'); const top = groundY(c.tile), sea = [0, 1, 2, 3, 4, 5].filter(k => { const t = neighbor(G.map, c.tile, k); return t >= 0 && isWater(G.map, t); });
+      const m = new THREE.Mesh(cityGeometry(c, G.nations[c.owner], era, (x, z) => surf(o.x + x, o.z + z) - top, sea.length ? seaDir(o, c.tile, sea[0]) : null, G.nations[G.religions[c.r]?.p]?.color), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m); cityViews.set(c.id, { m, f, sig });
     }
     for (const [id, v] of cityViews) if (!alive.has(id)) { dropCity(v); cityViews.delete(id); }
     tiles.forEach((t, i) => { const sig = t.length + ':' + t.reduce((a, x) => (a * 31 + x) | 0, 7), old = borders[i]; if (old?.sig === sig) return; if (old?.m) { root.remove(old.m); old.m.geometry.dispose(); } borders[i] = { sig, m: t.length ? buildBorder(t, G.nations[i].color) : null }; });
     for (const [era, m] of hidden) m.visible = reveal || G.S[me].era >= era;
   }
+  const seaDir = (o, tile, k) => { const w = center(G.map, neighbor(G.map, tile, k)); return { dir: Math.atan2(w.z - o.z, w.x - o.x), y: -groundY(tile) }; };
   function dropCity(v) { root.remove(v.m); flags.delete(v.f); v.m.geometry.dispose(); }
   function buildBorder(tiles, color) { // 영토 바깥 변에만 띠를 두른다
     const { map } = G, set = new Set(tiles), pos = [];
@@ -199,7 +227,7 @@ export function createView(canvas) {
   const knows = c => reveal || G.known[me].has(c.id), sees = t => reveal || fogOf()[t] === 2, fogOf = () => reveal ?? G.fog[me];
   const unitGeom = (kind, owner) => { const k = kind + owner; let g = geoms.get(k); if (!g) geoms.set(k, g = unitGeometry(kind, G.nations[owner])); return g; };
   function newUnitView(u, afloat) {
-    const kind = afloat ? 'boat' : u.kind, m = new THREE.Mesh(unitGeom(kind, u.owner), propMat), at = flagAt(kind); m.scale.setScalar(1.65); m.castShadow = true;
+    const kind = afloat ? 'boat' : u.kind, m = new THREE.Mesh(unitGeom(kind, u.owner), propMat), at = flagAt(kind); m.scale.setScalar(1.65); m.rotation.order = 'YXZ'; m.castShadow = true;
     const f = at ? makeFlag(u.owner, 0.24, at[1]) : null; if (f) { f.position.x = at[0]; f.position.z = at[2]; m.add(f); }
     const bar = new THREE.Group(); bar.add(new THREE.Mesh(barGeo, barMats[0]), new THREE.Mesh(barGeo, barMats[1])); bar.children[0].scale.set(0.5, 0.055, 1); bar.children[1].position.z = 0.002; bar.children.forEach((x, i) => { x.renderOrder = 6 + i; }); root.add(bar); root.add(m);
     return { m, f, bar, kind, hp: u.hp };
@@ -211,12 +239,12 @@ export function createView(canvas) {
   const puffMats = ['#fff1c4', '#ffb347', '#8d8880'].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false }));
   const barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false }));
   function addShot([, from, to, kind]) {
-    if (shots.length > 60 || (!sees(from) && !sees(to))) return; const a = center(G.map, from), b = center(G.map, to), lift = 0.5, m = new THREE.Mesh(puffGeo, puffMats[kind === 0 || kind === 1 ? 0 : 1]); m.scale.setScalar(kind >= 2 ? 0.8 : 0.45);
-    shots.push({ m, t: 0, life: kind === 1 || kind === 2 ? 0.45 : 0.16, a: [a.x, groundY(from) + lift, a.z], b: [b.x, groundY(to) + 0.35, b.z], arc: kind === 1 ? 0.8 : kind === 2 ? 0.45 : 0.05, kind }); root.add(m);
+    if (shots.length > 60 || (!sees(from) && !sees(to))) return; const a = center(G.map, from), b = center(G.map, to), lift = 0.5, m = new THREE.Mesh(puffGeo, puffMats[kind === 5 ? 0 : kind === 0 || kind === 1 ? 0 : 1]); m.scale.setScalar(kind >= 2 ? 0.8 : 0.45);
+    shots.push({ m, t: 0, life: kind === 5 ? 0.8 : kind === 1 || kind === 2 ? 0.45 : 0.16, a: [a.x, groundY(from) + lift, a.z], b: [b.x, groundY(to) + 0.35, b.z], arc: kind === 5 ? 0.5 : kind === 1 ? 0.8 : kind === 2 ? 0.45 : 0.05, kind }); root.add(m);
   }
   function moveShots(dt) {
     for (let i = shots.length - 1; i >= 0; i--) {
-      const s = shots[i]; s.t += dt / s.life; if (s.t >= 1) { if (s.kind === 9 || s.kind === undefined) { root.remove(s.m); shots.splice(i, 1); continue; } s.t = 0; s.life = s.kind >= 2 ? 0.5 : 0.25; s.big = s.kind >= 2 ? 3.2 : 1.6; s.a = s.b; s.arc = s.kind >= 2 ? 0.25 : 0; s.kind = 9; s.m.material = puffMats[s.big > 2 ? 1 : 0]; }
+      const s = shots[i]; s.t += dt / s.life; if (s.t >= 1) { if (s.kind === 9 || s.kind === undefined) { root.remove(s.m); shots.splice(i, 1); continue; } s.t = 0; s.life = s.kind >= 2 ? 0.5 : 0.25; s.big = s.kind === 5 ? 1.9 : s.kind >= 2 ? 3.2 : 1.6; s.a = s.b; s.arc = s.kind >= 2 ? 0.25 : 0; s.kind = 9; s.m.material = puffMats[s.big > 2 ? 1 : 0]; }
       const k = s.t; s.m.position.set(s.a[0] + (s.b[0] - s.a[0]) * k, s.a[1] + (s.b[1] - s.a[1]) * k + (s.kind === 9 ? s.arc * k : Math.sin(k * Math.PI) * s.arc), s.a[2] + (s.b[2] - s.a[2]) * k); if (s.kind === 9) { s.m.scale.setScalar(s.big * Math.sin(Math.min(1, k * 1.1 + 0.15) * Math.PI)); if (s.big > 2 && k > 0.5) s.m.material = puffMats[2]; }
     }
   }
@@ -252,9 +280,13 @@ export function createView(canvas) {
   }
   function project(x, y, z) { v3.set(x, y, z).project(camera); return v3.z > 1 ? null : { x: (v3.x + 1) / 2 * innerWidth, y: (1 - v3.y) / 2 * innerHeight }; }
   function unitPose(u) {
-    const a = center(G.map, u.tile), ya = groundY(u.tile);
-    if (!u.path.length || !u.progress) return { x: a.x, y: ya, z: a.z, dir: null };
-    const b = center(G.map, u.path[0]), t = u.progress; return { x: a.x + (b.x - a.x) * t, y: ya + (groundY(u.path[0]) - ya) * t, z: a.z + (b.z - a.z) * t, dir: Math.atan2(b.x - a.x, b.z - a.z) };
+    const a = center(G.map, u.tile), dom = UNITS[u.kind].dom, wetA = isWater(G.map, u.tile), stand = (x, z) => dom === 'sea' ? 0 : Math.max(-0.1, surf(x, z));
+    if (!u.path.length || !u.progress) return { x: a.x, y: dom === 'air' || wetA ? groundY(u.tile) : stand(a.x, a.z), z: a.z, dir: null, afloat: !dom && wetA };
+    const b = center(G.map, u.path[0]), t = u.progress, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t, dir = Math.atan2(b.x - a.x, b.z - a.z), wetB = isWater(G.map, u.path[0]);
+    if (dom === 'air') return { x, y: groundY(u.tile) + (groundY(u.path[0]) - groundY(u.tile)) * t, z, dir, afloat: false };
+    // 배는 뱃머리가 땅에 닿는 물가에서 사람으로, 사람은 물가에서 배로 바뀐다
+    const lean = wetA === wetB ? 0 : wetA ? 0.24 : -0.24, afloat = !dom && (wetA && wetB || (wetA || wetB) && surf(x + Math.sin(dir) * lean, z + Math.cos(dir) * lean) < 0);
+    return { x, y: afloat ? 0 : stand(x, z), z, dir, afloat };
   }
   function frame(dt, { selected = [], hover = -1 }) {
     U.uTime.value += dt;
@@ -264,6 +296,7 @@ export function createView(canvas) {
     const e = 1 - Math.exp(-dt * 11); cam.x += (cam.tx - cam.x) * e; cam.z += (cam.tz - cam.z) * e; cam.dist += (cam.tdist - cam.dist) * e; cam.yaw += (cam.tyaw - cam.yaw) * e;
     const pitch = THREE.MathUtils.mapLinear(cam.dist, 6, 55, 0.72, 1.12), flat = Math.cos(pitch) * cam.dist;
     camera.position.set(cam.x + Math.sin(cam.yaw) * flat, Math.sin(pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * flat); camera.lookAt(cam.x, 0, cam.z); camera.updateMatrixWorld();
+    for (const m of markMats) m.size = THREE.MathUtils.clamp(cam.dist * 0.034, 0.36, 1.1); // 멀리서도 읽히게
     const s = Math.min(48, cam.dist * 1.15), sx = Math.round(cam.x), sz = Math.round(cam.z);
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
@@ -272,11 +305,14 @@ export function createView(canvas) {
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0;
     for (const u of G.units) {
       alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
-      const afloat = !UNITS[u.kind].dom && isWater(G.map, u.tile); if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const r = v.m.rotation.y; dropUnit(v); v = newUnitView(u, afloat); v.m.rotation.y = r; unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
+      const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const r = v.m.rotation.y; dropUnit(v); v = newUnitView(u, afloat); v.m.rotation.y = r; unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
       const m = v.m; m.visible = seen; v.bar.visible = false; if (!seen) continue;
-      const p = unitPose(u), still = p.dir === null, n = still ? crowd.get(u.tile) ?? 0 : 0; if (still) crowd.set(u.tile, n + 1);
-      const inCity = still && cityTiles.has(u.tile), a = n * 2.1 + 0.9, off = inCity ? 0.62 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
-      if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); const shake = v.hit ? Math.sin(v.hit * 70) * 0.05 : 0, x = p.x + Math.cos(a) * off + shake, z = p.z + Math.sin(a) * off;
+      const still = p.dir === null, n = still ? crowd.get(u.tile) ?? 0 : 0; if (still) crowd.set(u.tile, n + 1);
+      const inCity = still && cityTiles.has(u.tile), a = inCity ? Math.PI / 2 + (n % 6) * Math.PI / 3 : n * 2.1 + 0.9, off = inCity ? 0.8 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
+      if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); const shake = v.hit ? Math.sin(v.hit * 70) * 0.05 : 0, x = p.x + Math.cos(a) * off + shake, z = p.z + Math.sin(a) * off, dom = UNITS[u.kind].dom; if (off && !dom && !afloat) p.y = Math.max(-0.1, surf(x, z));
+      const size = inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size);
+      let lx = 0, lz = 0; if (!dom && !afloat) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } // 비탈에서는 땅을 따라 기운다
+      const ek = Math.min(1, dt * 12), lim = v => THREE.MathUtils.clamp(v, -0.4, 0.4); foot = UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * foot - m.rotation.x) * ek; m.rotation.z += (lim(lz) * foot - m.rotation.z) * ek;
       m.position.set(x, p.y + (still || UNITS[u.kind].dom || afloat ? 0 : Math.abs(Math.sin(U.uTime.value * 9)) * 0.05), z); if (UNITS[u.kind].dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
       let d = p.dir; if (still && u.last !== undefined && v.face !== undefined) d = v.face; if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * Math.min(1, dt * 10); }
       if (u.hp < 99 || sel.has(u.id)) { v.bar.visible = true; const h = Math.max(0.02, u.hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); v.bar.position.set(x, m.position.y + (UNITS[u.kind].dom === 'air' ? 1.95 : 0.82), z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(Math.max(1, cam.dist / 16)); }

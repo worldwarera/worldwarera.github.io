@@ -1,5 +1,5 @@
 import { createView } from './view.js';
-import { createGame, command, step, remod, recalc, citiesOf, itemCost, cityMax, tradeSlots, TICK, MIN_NATIONS, MAX_NATIONS } from './sim.js';
+import { createGame, command, step, remod, recalc, citiesOf, itemCost, cityMax, TICK, MIN_NATIONS, MAX_NATIONS } from './sim.js';
 import { applySnapshot, coast } from './sync.js';
 import { runAI } from './ai.js';
 import { hostRoom, joinRoom, fixedRoom, cleanCode, cleanName, cleanRoom, VERSION } from './net.js';
@@ -10,7 +10,8 @@ import { ERAS, UNITS, TECHS, SPEEDS } from './data.js';
 import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKey } from './mapgen.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
-import { esc, icon, topHtml, techHtml, politicsHtml, diplomacyHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
+import { esc, icon, topHtml, techHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
+import { diplomacyHtml, religionHtml, newDeal, counterDeal, editDeal } from './envoy.js';
 
 const $ = id => document.getElementById(id), view = createView($('scene'));
 const store = (k, v) => { try { if (v === undefined) return localStorage[k] ?? ''; localStorage[k] = v; } catch { /* 저장소를 못 쓰면 기억하지 않는다 */ } return ''; };
@@ -97,8 +98,9 @@ function open3d(again) {
 const act = c => { if (mode === 'guest') room.cmd(c); else { const why = command(G, me, c); if (why) note(why, true); } paintAt = 0; };
 
 // ---------- 화면 정보 ----------
-const PANELS = { tech: ['기술', () => techHtml(G, me)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', () => helpHtml(touch)] };
-function setPanel(p) { panel = panel === p ? '' : p; $('panel').hidden = !panel; document.body.classList.toggle('paneling', !!panel); for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.here')?.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
+const PANELS = { tech: ['기술', () => techHtml(G, me)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed, deal)], rel: ['종교', () => religionHtml(G, me)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', () => helpHtml(touch)] };
+let deal = null; // 만들고 있는 협상
+function setPanel(p) { deal = null; panel = panel === p ? '' : p; $('panel').hidden = !panel; document.body.classList.toggle('paneling', !!panel); for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.here')?.scrollIntoView({ inline: 'center', block: 'nearest' }); } }
 const shown = {};
 function put(id, html) { // 바뀐 때만 고쳐 쓰고, 스크롤과 초점은 그대로 둔다
   if (shown[id] === html) return; const el = $(id), keep = el.querySelector('[data-keep]')?.scrollTop, x = el.querySelector('.tree')?.scrollLeft, f = el.contains(document.activeElement) ? document.activeElement : null, tag = f && (f.dataset.do ? `[data-do='${f.dataset.do}']` : f.dataset.ui ? `[data-ui="${f.dataset.ui}"]` : '');
@@ -119,13 +121,16 @@ function paintBeacon() { // 가야 할 칸 위의 화살표. 화면 밖이면 �
   const t = tutor && !tutor.wait ? STEPS[tutor.at].mark?.(tutor, G, ctx()) : null, el = $('beacon'), off = t === null || t === undefined || !!panel; el.hidden = off; if (off) return;
   const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + 1.5, o.z); if (!p) { el.hidden = true; return; } el.style.transform = `translate(${Math.max(innerWidth > 900 ? 390 : 30, Math.min(innerWidth - 40, p.x))}px,${Math.max(100, Math.min(innerHeight - 140, p.y))}px)`;
 }
+let monk = -1; // 새로 부른 선교사를 바로 고르려고 기억해 둔 번호
 let labels = [], labelSig = '', paintAt = 0, miniAt = 0;
 function paint(now) {
+  if (monk >= 0) { const u = G.units.find(u => u.kind === 'missionary' && u.owner === me && u.id > monk); if (u) { sel = [u.id]; monk = -1; } }
   sel = picked().map(u => u.id); const c = G.cities.find(x => x.id === city && x.owner === me && x.y), list = picked(), S = G.S[me]; if (!c) city = 0;
   put('top', topHtml(G, me)); if (panel) put('panelBody', PANELS[panel][1]()); $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c)); put('bottom', list.length ? unitsHtml(G, me, list, armed) : idleHtml(G, me));
-  const alert = S.offers.size || (S.tradeOffers.size && S.techs.has('writing') && S.trade.size < tradeSlots(G, me)) || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
-  const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop].join()).join('/');
-  if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="city:${x.id}" style="--c:${G.nations[x.owner].color}" ${x.owner === me ? '' : 'disabled'}><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
+  const mail = G.offers.filter(x => x.to === me); $('ask').hidden = !mail.length || panel === 'dip'; if (mail.length) { const x = mail[0]; put('ask', `<button data-ui="panel:dip" class="${x.threat ? 'war' : ''}">${flagSvg(G.nations[x.from])}<b>${G.nations[x.from].name}</b> ${x.threat ? '협박' : x.turn ? '역제안' : '협상 제안'}${mail.length > 1 ? ` 외 ${mail.length - 1}건` : ''}, 보기</button>`); }
+  const alert = mail.length || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
+  const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop, x.r].join()).join('/');
+  if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="city:${x.id}" style="--c:${G.nations[x.owner].color}" ${x.owner === me ? '' : 'disabled'}><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}${G.religions[x.r] ? ' ' + G.religions[x.r].icon : ''}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
   const by = new Map(known.map(x => [x.id, x]));
   for (const l of labels) { const x = by.get(l.id); if (!x) continue; const mine = x.owner === me; l.el.children[3].style.width = mine && x.queue.length ? Math.min(100, x.progress / itemCost(G, me, x.queue[0]) * 100) + '%' : '0'; l.el.classList.toggle('idle', mine && !x.queue.length); const max = mine ? cityMax(x) : Math.max(260, cityMax(x)); l.el.children[4].style.width = x.hp < max - 1 ? Math.max(3, x.hp / max * 100) + '%' : '0'; l.el.classList.toggle('foe', G.S[me].war.has(x.owner)); }
   $('boxBtn').classList.toggle('on', boxMode); $('dropBtn').hidden = !sel.length; document.body.classList.toggle('citying', !!c);
@@ -141,8 +146,10 @@ let bannerT; function banner(big, small) { $('banner').innerHTML = `<h1>${esc(bi
 // 내용이 자주 바뀌므로 누르는 순간(pointerdown)에 처리해야 클릭이 씹히지 않는다. 키보드로 누르면 detail이 0인 click이 온다
 let armT; function press(b) {
   const d = b.dataset; if (d.arm && armed !== d.arm) { armed = d.arm; clearTimeout(armT); armT = setTimeout(() => { armed = ''; paintAt = 0; }, 3000); paintAt = 0; return; } armed = '';
-  if (d.do) { act(JSON.parse(d.do)); return; } const [a, v] = (d.ui ?? '').split(':');
-  if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { city = +v; sel = []; lookCity(G.cities.find(c => c.id === city).tile); } else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
+  if (d.do) { const c = JSON.parse(d.do); if (c.t === 'missionary') { const at = G.cities.find(x => x.id === c.city)?.tile; monk = Math.max(0, ...G.units.map(u => u.id)); setPanel(''); city = 0; if (at !== undefined) look(at); } act(c); return; } const [a, v] = (d.ui ?? '').split(':');
+  if (a === 'deal' || a === 'threat' || a === 'counter') { if (panel !== 'dip') setPanel('dip'); const x = a === 'counter' && G.offers.find(x => x.id === +v); deal = a === 'counter' ? x ? counterDeal(x) : null : newDeal(G, me, +v, a === 'threat'); $('panelBody').scrollTop = 0; }
+  else if (a === 'dl' && deal) { const [, ...q] = d.ui.split(':'); if (q[0] === 'back') deal = null; else if (q[0] === 'send') { const { to, ...x } = deal; act({ t: 'offer', to, ...x }); deal = null; } else editDeal(G, me, deal, q[0] === 'pact' ? q : ['side', ...q]); }
+  else if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { city = +v; sel = []; lookCity(G.cities.find(c => c.id === city).tile); } else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
   else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
   else if (a === 'army') pickArmy(); else if (a === 'idle') nextIdle(); else if (a === 'home') goHome(); else if (a === 'box') boxMode = !boxMode; else if (a === 'drop') { sel = []; mouse = null; } else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => note('전체 화면을 쓸 수 없습니다', true)); }
   else if (a === 'tutorNext') go(tutor.at + 1); else if (a === 'tutorSolo') $('solo').onclick(); else if (a === 'quit') home(); else if (a === 'again') { if (mode === 'host') { running = false; G = null; $('seed').value = newSeed(); room.set(options()); room.again(); } else { leave(); mode = 'solo'; $('seed').value = newSeed(); solo(); } } else if (a === 'menu') { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = '나가기'; home(); } else { b.dataset.sure = '1'; b.textContent = '정말 나갈까요?'; setTimeout(() => { delete b.dataset.sure; b.textContent = '나가기'; }, 3000); } }
@@ -193,7 +200,7 @@ function pinchMove() {
 const lift = e => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
 function tap(id, x, y) { // 손가락으로 누른 칸: 내 유닛이나 도시면 고르고, 아니면 고른 유닛을 보낸다
   const own = G.units.some(u => u.owner === me && (u.progress > 0.5 ? u.path[0] : u.tile) === id) || G.cities.some(c => c.tile === id && c.owner === me);
-  if (sel.length && !own) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); return; } mouse = own ? null : { x, y }; if (!own) city = 0; pickTile(id);
+  const flock = sel.length && picked().every(u => u.kind === 'missionary') && G.cities.some(c => c.tile === id && c.owner === me && picked().some(u => c.r !== u.r)); if (sel.length && (!own || flock)) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); return; } mouse = own ? null : { x, y }; if (!own) city = 0; pickTile(id);
 }
 function order(id) { if (sel.length) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); navigator.vibrate?.(20); } }
 cv.oncontextmenu = e => e.preventDefault();
@@ -231,7 +238,7 @@ function pan(x, z) { const c = Math.cos(view.cam.tyaw), s = Math.sin(view.cam.ty
 function pickArmy() { sel = G.units.filter(u => u.owner === me && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
 function nextIdle() { const idle = G.units.filter(u => u.owner === me && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
 function goHome() { const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { lookCity(c.tile); city = c.id; sel = []; } }
-const HOT = { KeyT: 'tech', KeyP: 'pol', KeyN: 'dip', KeyV: 'win', KeyH: 'help' };
+const HOT = { KeyT: 'tech', KeyP: 'pol', KeyN: 'dip', KeyR: 'rel', KeyV: 'win', KeyH: 'help' };
 addEventListener('keydown', e => {
   if (!running || e.target.matches('input,select') || e.ctrlKey || e.metaKey || e.altKey) return; keys.add(e.code); paintAt = 0;
   if (HOT[e.code]) setPanel(HOT[e.code]);

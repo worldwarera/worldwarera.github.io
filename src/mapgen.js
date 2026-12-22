@@ -14,7 +14,7 @@ export const RESOURCES = [null,
   { key: 'wheat', name: '밀', icon: '🌾', yield: [1, 0, 0], era: 0 }, { key: 'cattle', name: '소', icon: '🐄', yield: [1, 0, 0], era: 0 },
   { key: 'fish', name: '물고기', icon: '🐟', yield: [1, 0, 0], era: 0 }, { key: 'deer', name: '사슴', icon: '🦌', yield: [0, 1, 0], era: 0 },
   { key: 'horse', name: '말', icon: '🐎', yield: [0, 1, 1], era: 0 }, { key: 'stone', name: '돌', icon: '🪨', yield: [0, 1, 0], era: 0 },
-  { key: 'iron', name: '철', icon: '⛏️', yield: [0, 1, 0], era: 0 }, { key: 'gold', name: '금', icon: '🪙', yield: [0, 0, 2], era: 0 },
+  { key: 'iron', name: '철', icon: '⛏️', yield: [0, 1, 0], era: 0 }, { key: 'gold', name: '금광', icon: '🪙', yield: [0, 0, 2], era: 0 },
   { key: 'gem', name: '보석', icon: '💎', yield: [0, 0, 3], era: 0 }, { key: 'coal', name: '석탄', icon: '⚫', yield: [0, 2, 0], era: 5 },
   { key: 'oil', name: '석유', icon: '🛢️', yield: [0, 3, 0], era: 6 }];
 const RES = Object.fromEntries(RESOURCES.map((r, i) => r && [r.key, i]).filter(Boolean));

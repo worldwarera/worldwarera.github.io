@@ -1,32 +1,14 @@
-// 3D 모형. 작은 기본 도형을 색칠해 합쳐서 만든다.
+// 유닛 3D 모형과 기본 도형. 작은 기본 도형을 색칠해 합쳐서 만든다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeRng } from './rng.js';
 
 const paint = (g, color) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; };
 const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
 const cyl = (a, b, h, s, x, y, z, c) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
 const ball = (r, x, y, z, c, sy = 1) => paint(new THREE.IcosahedronGeometry(r, 0).scale(1, sy, 1).translate(x, y, z), c);
-const animal = (body, head, extra = []) => mergeGeometries([box(0.2, 0.1, 0.09, 0, 0.13, 0, body), box(0.07, 0.08, 0.07, 0.13, 0.19, 0, head), ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => box(0.025, 0.09, 0.025, a * 0.075, 0.045, b * 0.03, body)), ...extra]);
 const pole = (h, x = 0, z = 0) => cyl(0.014, 0.014, h, 5, x, h / 2, z, '#5a4634');
 const wheel = (r, x, z, c = '#33291f', w = 0.03) => paint(new THREE.CylinderGeometry(r, r, w, 9).rotateX(Math.PI / 2).translate(x, r, z), c);
 const rod = (l, r, x, y, z, tilt, c) => paint(new THREE.CylinderGeometry(r, r, l, 6).rotateZ(-Math.PI / 2 + tilt).translate(x, y, z), c);
-
-export const MODELS = {
-  pine: () => mergeGeometries([cyl(0.025, 0.035, 0.12, 5, 0, 0.06, 0, '#6b4a2e'), cyl(0, 0.15, 0.24, 6, 0, 0.22, 0, '#3c7440'), cyl(0, 0.11, 0.2, 6, 0, 0.36, 0, '#47834a')]),
-  palm: () => mergeGeometries([cyl(0.025, 0.035, 0.24, 5, 0, 0.12, 0, '#6e5233'), ball(0.17, 0, 0.32, 0, '#2f8a3e', 0.65), ball(0.11, 0.1, 0.25, 0.06, '#3a9c48', 0.7)]),
-  wheat: () => mergeGeometries(Array.from({ length: 12 }, (_, i) => cyl(0.022, 0.012, 0.17, 4, (i % 4 - 1.5) * 0.11, 0.085, ((i / 4 | 0) - 1) * 0.12, i % 2 ? '#e8bf4a' : '#d9a93a'))),
-  cattle: () => mergeGeometries([animal('#f0e7dc', '#5b4030'), animal('#7a5238', '#4c3222').translate(-0.12, 0, 0.24)]),
-  deer: () => mergeGeometries([animal('#a86f3f', '#8c5a31', [box(0.012, 0.09, 0.012, 0.12, 0.27, 0.025, '#e8d9bd'), box(0.012, 0.09, 0.012, 0.12, 0.27, -0.025, '#e8d9bd')])]),
-  horse: () => mergeGeometries([animal('#5d3a23', '#442917', [box(0.05, 0.12, 0.04, 0.1, 0.2, 0, '#5d3a23')]), animal('#c9a578', '#a78255').translate(0.05, 0, -0.24)]),
-  fish: () => mergeGeometries([0, 1, 2].map(i => paint(new THREE.ConeGeometry(0.045, 0.2, 5).rotateZ(-Math.PI / 2 - 0.5).translate(i * 0.2 - 0.2, 0.05, (i % 2) * 0.22 - 0.1), '#dbe7ee'))),
-  stone: () => mergeGeometries([ball(0.13, 0, 0.07, 0, '#b9b4aa', 0.8), ball(0.09, 0.17, 0.05, 0.06, '#a39d92'), ball(0.07, -0.14, 0.04, 0.1, '#cac5bb')]),
-  iron: () => mergeGeometries([ball(0.13, 0, 0.07, 0, '#6e5a52', 0.8), ball(0.08, 0.14, 0.06, 0.07, '#a2563a'), ball(0.07, -0.12, 0.05, 0.08, '#8d4a33')]),
-  gold: () => mergeGeometries([ball(0.12, 0, 0.06, 0, '#7d7264', 0.8), ball(0.07, 0.1, 0.09, 0.05, '#f5c838'), ball(0.055, -0.08, 0.1, 0.06, '#ffd95a')]),
-  coal: () => mergeGeometries([ball(0.14, 0, 0.07, 0, '#26262b', 0.7), ball(0.09, 0.15, 0.05, 0.07, '#17171a'), ball(0.08, -0.13, 0.05, 0.08, '#34343a')]),
-  oil: () => mergeGeometries([cyl(0.16, 0.18, 0.02, 9, 0, 0.01, 0, '#141414'), box(0.03, 0.26, 0.03, 0, 0.13, 0, '#6b5a4a'), rod(0.3, 0.02, 0.02, 0.27, 0, 0.25, '#a34a32'), box(0.06, 0.09, 0.05, 0.16, 0.27, 0, '#a34a32')]),
-  gem: () => mergeGeometries([[0, 0.3, 0, '#5ad1e8'], [0.1, 0.2, 0.06, '#8a6cf0'], [-0.09, 0.22, 0.05, '#43b7d8']].map(([x, h, z, c]) => cyl(0, 0.05, h, 5, x, h / 2, z, c))),
-};
 
 // ---------- 유닛 ----------
 // 모두 +z 쪽을 앞으로 본다. 깃대 위치는 flagAt.
@@ -47,6 +29,7 @@ const tankBody = (c, dark, big) => [box(0.3, 0.09, 0.44, 0, 0.12, 0, c), box(0.0
 const mix = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 const UNIT = {
   scout: (c, s) => man(0, 0, c, 'hood', 'spear'), settler: (c, s) => [...man(-0.14, 0.08, c), ...man(0.02, 0.14, s), box(0.17, 0.09, 0.26, 0.12, 0.13, -0.06, '#8a5f3a'), paint(new THREE.CylinderGeometry(0.095, 0.095, 0.24, 7, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2).translate(0.12, 0.17, -0.06), '#efe5cf'), wheel(0.06, 0.02, -0.12).rotateY(0), wheel(0.06, 0.22, -0.12)],
+  missionary: (c, s) => [cyl(0.055, 0.105, 0.27, 7, 0, 0.135, 0, '#f6efdf'), box(0.045, 0.23, 0.02, 0, 0.13, 0.082, c), ball(0.052, 0, 0.32, 0.005, '#e8b98c'), cyl(0.02, 0.07, 0.08, 7, 0, 0.36, -0.012, c), cyl(0.01, 0.01, 0.5, 5, 0.12, 0.25, 0.03, '#7a5230'), ball(0.035, 0.12, 0.52, 0.03, '#f0c14b'), box(0.07, 0.08, 0.03, -0.09, 0.2, 0.06, '#a33a2c')],
   warrior: (c, s) => squad(c, s, '', 'club', true), archer: (c, s) => squad(c, s, 'hood', 'bow'), spearman: (c, s) => squad(c, s, 'helm', 'spear', true), swordsman: (c, s) => squad(c, s, 'helm', 'sword', true), pikeman: (c, s) => squad(c, s, 'helm', 'pike'), crossbow: (c, s) => squad(c, s, 'helm', 'xbow'),
   musketeer: (c, s) => squad(c, s, 'tricorn', 'gun'), rifleman: (c, s) => squad(c, s, 'shako', 'gun'), infantry: (c, s) => squad(mix(c, '#5d6b4a', 0.55), s, 'steel', 'gun'),
   horseman: (c, s) => [...rider(-0.12, 0, '#6d4629', c, '', 'spear'), ...rider(0.14, -0.08, '#a37a4e', c, '', 'spear')], knight: (c, s) => [...rider(-0.12, 0, '#d8d2c6', c, 'helm', 'pike'), ...rider(0.14, -0.08, '#4a3626', c, 'helm', 'pike')], cavalry: (c, s) => [...rider(-0.12, 0, '#4a3626', c, 'shako', 'sword'), ...rider(0.14, -0.08, '#6d4629', c, 'shako', 'sword')],
@@ -65,20 +48,4 @@ const POLE = { settler: [-0.05, 0.6, -0.2], tank: [0.1, 0.5, -0.18], mbt: [0.1, 
 export const flagAt = kind => POLE[kind] === undefined ? [0, 0.72, -0.16] : POLE[kind];
 export function unitGeometry(kind, nat, bare = false) { const f = bare ? null : flagAt(kind), parts = (kind === 'boat' ? ship(nat.color, nat.sub, true) : UNIT[kind](nat.color, nat.sub)); if (f) parts.push(pole(f[1], f[0], f[2])); return mergeGeometries(parts); }
 
-// ---------- 도시: 시대와 인구에 따라 모습이 바뀐다 ----------
-export function cityGeometry(c, nat, era) {
-  const rng = makeRng(c.tile + 5), n = Math.min(15, 4 + Math.floor(c.pop * 0.7)), parts = [cyl(0.7, 0.74, 0.05, 6, 0, 0, 0, era >= 5 ? '#8d8a85' : '#b9a27a')], tall = 1 + Math.min(1, c.pop / 20);
-  const house = (x, z, s, i) => {
-    if (era === 0) parts.push(cyl(0, s * 0.75, s * 1.15, 6, x, 0.02 + s * 0.57, z, i % 3 ? '#b08a52' : '#96713f'));
-    else if (era <= 2) parts.push(box(s, s * 0.8, s, x, 0.02 + s * 0.4, z, '#ead9b8'), paint(new THREE.ConeGeometry(s * 0.95, s * 0.6, 4).rotateY(Math.PI / 4).translate(x, 0.02 + s * 1.1, z), i % 3 ? '#b5673f' : nat.color));
-    else if (era <= 4) parts.push(box(s, s * 1.2, s, x, 0.02 + s * 0.6, z, i % 2 ? '#e6dcc8' : '#cdb693'), paint(new THREE.ConeGeometry(s * 0.95, s * 1.05, 4).rotateY(Math.PI / 4).translate(x, 0.02 + s * 1.7, z), i % 3 ? '#8a4632' : nat.color));
-    else if (era <= 6) { const h = s * (1.4 + rng.next() * 1.3) * tall; parts.push(box(s * 1.05, h, s * 1.05, x, 0.02 + h / 2, z, i % 3 ? '#a5674c' : '#b9ada0'), box(s * 1.1, 0.02, s * 1.1, x, 0.03 + h, z, i % 3 ? '#5a4d45' : nat.color)); if (i % 4 === 1) parts.push(cyl(0.018, 0.026, h + 0.2, 6, x + s * 0.3, h / 2 + 0.1, z, '#6b4a3c')); }
-    else { const h = s * (1.6 + rng.next() * 3.2) * tall; parts.push(box(s, h, s, x, 0.02 + h / 2, z, i % 2 ? '#8fb4c9' : '#c9d3da'), box(s * 0.6, 0.03, s * 0.6, x, 0.035 + h, z, i % 3 ? '#e8edf0' : nat.color)); }
-  };
-  for (let i = 0; i < n; i++) { const inner = i < 5, a = i * 2.4 + 0.3, d = inner ? 0.27 : 0.53; house(Math.cos(a) * d, Math.sin(a) * d, rng.range(0.12, 0.17), i); }
-  if (era === 0) parts.push(cyl(0, 0.17, 0.3, 6, 0, 0.17, 0, nat.color)); else if (era <= 4) parts.push(box(0.22, 0.32, 0.22, 0, 0.18, 0, '#f2e6cc'), paint(new THREE.ConeGeometry(0.21, 0.22, 4).rotateY(Math.PI / 4).translate(0, 0.45, 0), nat.color)); else parts.push(box(0.22, 0.42, 0.22, 0, 0.23, 0, '#e9e4d8'), cyl(0.09, 0.11, 0.09, 8, 0, 0.48, 0, nat.color));
-  if (c.b.includes('walls') || c.b.includes('bunker')) for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6, m = a + Math.PI / 6, col = c.b.includes('bunker') ? '#77797a' : '#a99f8d'; parts.push(cyl(0.06, 0.07, 0.24, 6, Math.cos(a) * 0.72, 0.12, Math.sin(a) * 0.72, col), paint(new THREE.BoxGeometry(0.72, 0.15, 0.05).rotateY(-m + Math.PI / 2).translate(Math.cos(m) * 0.625, 0.08, Math.sin(m) * 0.625), col)); }
-  if (c.capital) parts.push(ball(0.05, 0, era >= 5 ? 0.57 : 0.6, 0, '#f0c14b'));
-  parts.push(pole(1.15)); return mergeGeometries(parts);
-}
-export { mergeGeometries };
+export { mergeGeometries, paint, box, cyl, ball, pole, wheel, rod, hull };

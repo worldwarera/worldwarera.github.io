@@ -1,29 +1,33 @@
 // 화면 글자와 단추를 만드는 함수들. 상태를 읽어 HTML 글만 돌려준다.
 // data-do = 게임 명령(JSON), data-ui = 화면 동작, data-arm = 두 번 눌러야 실행
-import { ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, VOTE_ERA, fxText, unlocks } from './data.js';
+import { ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, VOTE_ERA, FAITH_HOLD, fxText, unlocks } from './data.js';
 import { citiesOf, techProblem, techCost, eraProgress, polProblem, itemOf, itemCost, itemRate, buildProblem, buyCost, popCap, foodNeed, cityMax, cityStr, foundProblem, upgradeProblem, upgradeCost, tradeSlots, upkeep, power, score, atWar, has, hasResource, RATE, SEC, MAX_QUEUE } from './sim.js';
+import { cityFaith } from './envoy.js';
+import { canRestore } from './diplomacy.js';
+import { winNeed } from './religion.js';
 import { flagSvg } from './flags.js';
 import { portrait } from './portrait.js';
 
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const ART = {
+  faith: '<path d="M8 1.500 9.700 6h4.800l-3.900 2.900 1.500 4.700L8 10.800l-4.100 2.800 1.500-4.700L1.500 6h4.800Z" fill="#fff3c4" stroke="#d8a13a" stroke-width="1.200"/>',
   food: '<path d="M8 15V6M8 9C4 9 3 6 3 4c3 0 5 1 5 5Zm0-2c0-4 2-5 5-5 0 3-1 5-5 5Z" fill="#a5cf62" stroke="#6d9a35"/>', prod: '<path d="m2 13 6-6 2 2-6 6Z" fill="#9a6d43"/><path d="M6 3h6l3 3-3 3-6-6Z" fill="#d3d7da"/>',
   gold: '<circle cx="8" cy="8" r="6" fill="#f0c04b" stroke="#a87a1f" stroke-width="1.4"/><path d="M8 5v6" stroke="#a87a1f" stroke-width="1.6"/>', sci: '<path d="M6 2h4M7 2v4l-4 7h10L9 6V2" fill="none" stroke="#a9dcf5" stroke-width="1.5"/><path d="M5 10h6l2 3H3Z" fill="#54b4e4"/>', cul: '<path d="M6 12V3l7-1v8" fill="none" stroke="#e2a5e6" stroke-width="1.6"/><circle cx="4.500" cy="12" r="2.200" fill="#cf79d6"/><circle cx="11.500" cy="10.500" r="2.200" fill="#cf79d6"/>',
 };
 export const icon = k => `<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">${ART[k]}</svg>`;
 const ro = w => { const f = (w.charCodeAt(w.length - 1) - 44032) % 28; return f === 0 || f === 8 ? '로' : '으로'; }; // 조사
-const NAME = { food: '식량', prod: '생산', gold: '금', sci: '과학', cul: '문화' };
-const cmd = o => `data-do='${JSON.stringify(o)}'`, n0 = v => Math.round(v).toLocaleString('ko-KR'), sign = v => (v >= 0 ? '+' : '−') + (Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : n0(Math.abs(v)));
+const NAME = { food: '식량', prod: '생산', gold: '금', sci: '과학', cul: '문화', faith: '신앙' };
+export const cmd = o => `data-do='${JSON.stringify(o)}'`; export const n0 = v => Math.round(v).toLocaleString('ko-KR'); const sign = v => (v >= 0 ? '+' : '−') + (Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : n0(Math.abs(v)));
 export const clock = s => s === Infinity || isNaN(s) ? '–' : s <= 0 ? '바로' : s >= 60 ? `${Math.floor(s / 60)}분 ${String(Math.floor(s % 60)).padStart(2, '0')}초` : `${Math.ceil(s)}초`;
-const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, v * 100)).toFixed(1)}%"></i></span>`;
+export const bar = (v, cls = '') => `<span class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, v * 100)).toFixed(1)}%"></i></span>`;
 const pic = (kind, nation) => { const u = portrait(kind, nation); return u ? `<img src="${u}" alt="">` : ''; };
 
 export function topHtml(G, me) {
   const s = G.S[me], n = G.nations[me], stat = (k, v, inc) => `<span class="stat" title="${NAME[k]}">${icon(k)}<b>${v}</b><small>${sign(inc * 60)}/분</small></span>`, done = eraProgress(G, me), t = s.research && TECH[s.research];
   return `<div class="who">${flagSvg(n)}<div><b>${n.full}</b><small>${GOVS[s.gov].name}${s.chaos ? `, 혼란 ${s.chaos}초` : ''}</small></div></div>
   <div class="era"><b>${ERAS[s.era]} 시대</b><span class="pips" title="다음 시대까지 기술 ${ERA_NEED}개">${s.era < 7 ? Array.from({ length: ERA_NEED }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('') : ''}</span></div>
-  ${stat('gold', n0(Math.floor(s.gold)), s.inc.gold)}${stat('sci', t ? '' : n0(Math.floor(s.sci)), s.inc.sci)}${stat('cul', n0(Math.floor(s.cul)), s.inc.cul)}
-  <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : '기술을 고르세요'}</button>`;
+  ${stat('gold', n0(Math.floor(s.gold)), s.inc.gold)}${stat('sci', t ? '' : n0(Math.floor(s.sci)), s.inc.sci)}${stat('cul', n0(Math.floor(s.cul)), s.inc.cul)}${has(G, me, 'ritual') ? stat('faith', n0(Math.floor(s.faith)), s.inc.faith) : ''}
+  <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : '기술 고르기'}</button>`;
 }
 export function techHtml(G, me) {
   const s = G.S[me];
@@ -38,46 +42,35 @@ export function politicsHtml(G, me) {
   <h3>정책 <small>바꿀 때마다 금 ${cost}</small></h3><div class="pol">${Object.entries(POLICY_KINDS).map(([kind, name]) => `<section><h4>${name}</h4>${Object.entries(POLICIES).filter(([, d]) => d.kind === kind).map(([k, d]) => card(k, d, s.pol[kind] === k, { t: 'policy', id: k }, s.gold < cost ? `금 ${cost}이 필요합니다` : '')).join('')}</section>`).join('')}</div>`;
 }
 const points = (G, i, me) => i === me || !G.guest ? score(G, i) : G.S[i].score ?? 0;
-export function diplomacyHtml(G, me, people, armed) {
-  const s = G.S[me], met = G.nations.filter(n => n.id !== me && s.met.has(n.id)), gift = 25 + s.era * 25, unknown = G.nations.length - 1 - met.length;
-  const mood = (o, n) => atWar(G, me, n.id) ? ['전쟁 중', 'bad'] : people[n.id]?.human ? ['친구가 다스림', ''] : (o.rel[me] ?? 0) >= 45 ? ['우호적', 'good'] : (o.rel[me] ?? 0) >= -10 ? ['중립', ''] : ['적대적', 'bad'];
-  const vote = G.vote ? `<div class="vote"><b>국제 회의 투표 중</b> <small>${clock((G.vote.end - G.tick) / SEC)} 남음. 지도국이 될 국가를 고르세요.</small><div>${[G.nations[me], ...met].filter(n => G.S[n.id].alive).map(n => `<button class="${s.vote === n.id ? 'on' : ''}" ${cmd({ t: 'vote', to: n.id })}>${flagSvg(n)}${n.name}</button>`).join('')}</div></div>` : '';
-  return vote + `<p class="lead">교역 ${s.trade.size}/${tradeSlots(G, me)}곳. ${unknown ? `아직 만나지 못한 국가가 ${unknown}곳 있습니다.` : '모든 국가를 만났습니다.'}</p><div class="dip">` + met.sort((a, b) => points(G, b.id, me) - points(G, a.id, me)).map(n => {
-    const o = G.S[n.id], [word, cls] = mood(o, n), war = atWar(G, me, n.id), key = 'war' + n.id;
-    if (!o.alive) return `<div class="row dead">${flagSvg(n)}<div><b>${n.full}</b><small>멸망</small></div></div>`;
-    const btn = war ? `<button ${G.S[n.id].offers.has(me) && !s.offers.has(n.id) ? 'disabled' : cmd({ t: 'peace', to: n.id })}>${s.offers.has(n.id) ? '평화 받아들이기' : o.offers.has(me) ? '평화 제안함' : '평화 제안'}</button>`
-      : `${s.trade.has(n.id) ? '<span class="tag">교역 중</span>' : `<button ${o.tradeOffers.has(me) && !s.tradeOffers.has(n.id) || !has(G, me, 'writing') ? 'disabled' : cmd({ t: 'trade', to: n.id })}>${s.tradeOffers.has(n.id) ? '교역 받아들이기' : o.tradeOffers.has(me) ? '교역 제안함' : has(G, me, 'writing') ? '교역 제안' : '교역 (문자 필요)'}</button>`}<button ${s.gold < gift ? 'disabled' : cmd({ t: 'gift', to: n.id })}>금 ${gift} 선물</button><button class="war" data-arm="${key}" ${cmd({ t: 'war', to: n.id })}>${armed === key ? '정말 선포할까요?' : '전쟁 선포'}</button>`;
-    return `<div class="row">${flagSvg(n)}<div class="nm"><b>${n.full}</b><small>${people[n.id]?.human ? esc(people[n.id].name) + ' 님' : 'AI'}, ${ERAS[o.era]} 시대, ${GOVS[o.gov].name}</small></div><span class="pt">${points(G, n.id, me)}점</span><span class="mood ${cls}">${word}</span><div class="btns">${btn}</div></div>`;
-  }).join('') + '</div>' + (met.length ? '' : '<p>정찰병을 보내면 다른 국가를 만날 수 있습니다.</p>');
-}
 export function victoryHtml(G, me) {
-  const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => G.cities.filter(c => c.capital && c.owner === i && (i === me || G.known[me].has(c.id))).length, need = Math.floor(N.length * 0.6) + 1;
+  const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => G.cities.filter(c => c.capital && (c.owner === i || (G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')) && (i === me || G.known[me].has(c.id))).length, need = Math.floor(N.length * 0.6) + 1;
   const list = (val, max, text) => met.map(n => [n, val(n.id)]).sort((a, b) => b[1] - a[1]).filter(([n], i) => i < 3 || n.id === me).map(([n, v]) => `<div class="rank ${n.id === me ? 'me' : ''}">${flagSvg(n)}<span>${n.name}</span><small>${text(v)}</small>${bar(v / max)}</div>`).join('');
-  return `<p class="lead">네 가지 중 하나만 먼저 이루면 이깁니다.</p><div class="wins">
-  <section><h3>${WIN.conquest}</h3><p>수도 ${need}곳을 차지하거나 마지막까지 살아남습니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
+  return `<p class="lead">다섯 가지 중 하나만 먼저 이루면 이깁니다.</p><div class="wins">
+  <section><h3>${WIN.conquest}</h3><p>수도 ${need}곳을 차지하거나(식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
   <section><h3>${WIN.science}</h3><p>현대 기술을 모두 연구한 뒤 도시에서 인공위성, 달 착륙, 우주 이민선을 차례로 완성합니다.</p>${list(i => G.S[i].project, 3, v => `${v}/3단계`)}</section>
   <section><h3>${WIN.culture}</h3><p>문화 ${n0(CULTURE_GOAL)}을 모으고 다른 모든 국가보다 15% 앞섭니다.</p>${list(i => G.S[i].cul, CULTURE_GOAL, n0)}</section>
+  <section><h3>${WIN.religion}</h3><p>우리가 만든 종교를 ${winNeed(G)}개국이 ${FAITH_HOLD}초 동안 믿게 합니다. 도시 절반 넘게 믿어야 그 국가의 종교가 됩니다.</p>${G.relWin ? `<p><b>${G.religions[G.relWin.r].name}: ${clock((G.relWin.end - G.tick) / SEC)} 뒤 승리</b></p>` : ''}${G.religions.slice().sort((a, b) => b.n - a.n || b.c - a.c).filter((r, i) => i < 3 || r.p === me).map(r => `<div class="rank ${r.p === me ? 'me' : ''}"><span class="sm">${r.icon}</span><span>${r.name}</span><small>${r.n}/${winNeed(G)}개국</small>${bar(r.n / winNeed(G))}</div>`).join('') || '<p>아직 만들어진 종교가 없습니다.</p>'}</section>
   <section><h3>${WIN.diplomacy}</h3><p>국제 회의에서 두 번 연속으로 과반의 표를 얻습니다. ${G.nextVote ? '' : `여러 국가가 ${ERAS[VOTE_ERA]} 시대에 들어서면 열립니다.`}</p>${G.vote ? `<p><b>지금 투표 중입니다.</b> 외교 화면에서 투표하세요.</p>` : G.nextVote ? `<p>다음 투표까지 ${clock((G.nextVote - G.tick) / SEC)}</p>` : ''}${G.leader !== null && G.leader !== undefined ? `<p>지난 투표의 지도국: <b>${N[G.leader].name}</b></p>` : ''}</section></div>`;
 }
 export const helpHtml = touch => `<div class="help"><section><h3>처음에 할 일</h3><ol><li>위쪽 가운데에서 연구할 기술을 고릅니다.</li><li>수도를 눌러 전사와 개척자를 만듭니다.</li><li>정찰병으로 땅과 다른 국가를 찾습니다.</li><li>개척자를 좋은 땅으로 보내 도시를 세웁니다.</li></ol></section>
-  <section><h3>조작</h3><dl>${touch ? '<dt>누르기</dt><dd>유닛, 도시 고르기</dd><dt>유닛을 고르고 땅 누르기</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>유닛을 고르고 길게 누르기</dt><dd>내 도시나 유닛이 있는 칸으로 이동</dd><dt>한 손가락 끌기</dt><dd>화면 이동</dd><dt>두 손가락</dt><dd>벌려서 확대, 돌려서 회전</dd><dt>여럿</dt><dd>누른 뒤 끌어서 유닛 여럿 고르기</dd><dt>군대</dt><dd>모든 군대 고르기</dd><dt>쉬는 유닛</dt><dd>할 일이 없는 유닛 찾기</dd>' : `<dt>왼쪽 클릭</dt><dd>유닛, 도시 고르기</dd><dt>Shift + 드래그</dt><dd>유닛 여럿 고르기</dd><dt>오른쪽 클릭</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>드래그, WASD</dt><dd>화면 이동</dd><dt>휠 / Q E</dt><dd>확대 / 회전</dd><dt>B</dt><dd>도시 세우기</dd><dt>F</dt><dd>모든 군대 고르기</dd><dt>Tab</dt><dd>쉬는 유닛 찾기</dd><dt>Space</dt><dd>수도로</dd><dt>T P N V</dt><dd>기술, 정치, 외교, 승리</dd><dt>H</dt><dd>이 도움말</dd>`}</dl></section></div>`;
+  <section><h3>조작</h3><dl>${touch ? '<dt>누르기</dt><dd>유닛, 도시 고르기</dd><dt>유닛을 고르고 땅 누르기</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>유닛을 고르고 길게 누르기</dt><dd>내 도시나 유닛이 있는 칸으로 이동</dd><dt>한 손가락 끌기</dt><dd>화면 이동</dd><dt>두 손가락</dt><dd>벌려서 확대, 돌려서 회전</dd><dt>여럿</dt><dd>누른 뒤 끌어서 유닛 여럿 고르기</dd><dt>군대</dt><dd>모든 군대 고르기</dd><dt>쉬는 유닛</dt><dd>할 일이 없는 유닛 찾기</dd>' : `<dt>왼쪽 클릭</dt><dd>유닛, 도시 고르기</dd><dt>Shift + 드래그</dt><dd>유닛 여럿 고르기</dd><dt>오른쪽 클릭</dt><dd>이동, 공격 (전쟁 중일 때)</dd><dt>드래그, WASD</dt><dd>화면 이동</dd><dt>휠 / Q E</dt><dd>확대 / 회전</dd><dt>B</dt><dd>도시 세우기</dd><dt>F</dt><dd>모든 군대 고르기</dd><dt>Tab</dt><dd>쉬는 유닛 찾기</dd><dt>Space</dt><dd>수도로</dd><dt>T P N R V</dt><dd>기술, 정치, 외교, 종교, 승리</dd><dt>H</dt><dd>이 도움말</dd>`}</dl></section></div>`;
 
 export function cityHtml(G, me, c) {
   const y = c.y, k = RATE * G.speed, cap = popCap(c), key = c.queue[0], left = key ? (itemCost(G, me, key) - c.progress) / itemRate(G, c, key) : 0, grow = c.pop >= cap ? '최대' : y.food > 0 ? clock((foodNeed(c.pop) - c.food) / (y.food * k)) : '멈춤';
   const item = (key, def, sub) => { const why = c.queue.length >= MAX_QUEUE ? `예약은 ${MAX_QUEUE}개까지입니다` : buildProblem(G, c, key), t = key[0]; return `<button class="item" ${why ? 'disabled' : cmd({ t: 'build', city: c.id, item: key })}>${t === 'u' ? pic(key.slice(2), G.nations[me]) : ''}<span><b>${def.name}</b><em>${why || sub}</em></span><small>${clock(itemCost(G, me, key) / itemRate(G, c, key))}</small></button>`; };
-  const units = Object.entries(UNITS).filter(([, d]) => has(G, me, d.tech) && !(d.up && has(G, me, UNITS[d.up].tech) && hasResource(G, me, UNITS[d.up].res))).map(([id, d]) => item('u:' + id, d, id === 'settler' ? '새 도시를 세움' : `전투력 ${d.str}${d.range ? `, 사거리 ${d.range}` : ''}`));
+  const units = Object.entries(UNITS).filter(([, d]) => !d.faith && has(G, me, d.tech) && !(d.up && has(G, me, UNITS[d.up].tech) && hasResource(G, me, UNITS[d.up].res))).map(([id, d]) => item('u:' + id, d, id === 'settler' ? '새 도시를 세움' : `전투력 ${d.str}${d.range ? `, 사거리 ${d.range}` : ''}`));
   const blds = Object.entries(BUILDINGS).filter(([id, d]) => has(G, me, d.tech) && !c.b.includes(id) && !c.queue.includes('b:' + id)).map(([id, d]) => item('b:' + id, d, d.text)), proj = Object.entries(PROJECTS).filter(([, d]) => G.S[me].era === 7 && G.S[me].project <= d.step).map(([id, d]) => item('p:' + id, d, '과학 승리 계획'));
   return `<header><h2>${c.capital ? '★ ' : ''}${esc(c.name)}</h2><button data-ui="close" aria-label="닫기">✕</button></header>
-  <div class="ys">${['food', 'prod', 'gold', 'sci', 'cul'].map(k => `<span title="${NAME[k]}">${icon(k)}${sign(y[k])}</span>`).join('')}</div>
+  <div class="ys">${['food', 'prod', 'gold', 'sci', 'cul', ...(y.faith ? ['faith'] : [])].map(k => `<span title="${NAME[k]}">${icon(k)}${sign(y[k])}</span>`).join('')}</div>
   <div class="facts"><span>인구 <b>${c.pop}</b>/${cap}</span><span>다음 인구 <b>${grow}</b></span><span>방어 <b>${n0(cityStr(G, c))}</b></span><span>내구 <b>${n0(Math.max(0, c.hp))}</b>/${cityMax(c)}</span></div>
   <div class="queue">${key ? `<div class="cur"><span>${itemOf(key).def.name} <small>${clock(left)}</small></span>${itemOf(key).t === 'p' ? '' : `<button ${G.S[me].gold < buyCost(G, c) ? 'disabled' : cmd({ t: 'buy', city: c.id })}>${icon('gold')}${n0(buyCost(G, c))} 바로 완성</button>`}<button ${cmd({ t: 'cancel', city: c.id, at: 0 })} aria-label="취소">✕</button>${bar(c.progress / itemCost(G, me, key))}</div>${c.queue.slice(1).map((q, i) => `<button ${cmd({ t: 'cancel', city: c.id, at: i + 1 })} title="누르면 취소">${itemOf(q).def.name} ✕</button>`).join('')}` : '<p class="call">만들 것을 고르세요</p>'}</div>
-  <div class="scroll" data-keep="city">${proj.length ? '<h4>과학 계획</h4>' + proj.join('') : ''}<h4>유닛</h4>${units.join('')}${blds.length ? '<h4>건물</h4>' + blds.join('') : ''}${c.b.length ? `<h4>지은 건물</h4><p>${c.b.map(b => BUILDINGS[b].name).join(', ')}</p>` : ''}</div>`;
+  <div class="scroll" data-keep="city">${canRestore(G, me, c) ? `<button class="item" ${cmd({ t: 'restore', city: c.id })}><span><b>${G.nations[c.home].name} 되살리기</b><em>이 도시를 돌려주고 우리 식민지로 삼음</em></span></button>` : ''}${proj.length ? '<h4>과학 계획</h4>' + proj.join('') : ''}<h4>유닛</h4>${units.join('')}${blds.length ? '<h4>건물</h4>' + blds.join('') : ''}${cityFaith(G, me, c)}${c.b.length ? `<h4>지은 건물</h4><p>${c.b.map(b => BUILDINGS[b].name).join(', ')}</p>` : ''}</div>`;
 }
 export function unitsHtml(G, me, list, armed) {
   const kinds = new Map(); for (const u of list) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u]); const u = list[0], one = list.length === 1, d = UNITS[u.kind], why = one && u.kind === 'settler' ? foundProblem(G, me, u.tile) : '';
   const ups = [...kinds].filter(([k, us]) => UNITS[k].up && has(G, me, UNITS[UNITS[k].up].tech)).map(([k, us]) => { const p = us.map(x => upgradeProblem(G, x)), ok = p.some(x => !x); return !ok && !one ? '' : `<button ${ok ? `data-ui="upgrade:${k}"` : 'disabled'}>${UNITS[UNITS[k].up].name}${ro(UNITS[UNITS[k].up].name)} 개량 <small>${ok ? icon('gold') + upgradeCost(us[0]) : p[0]}</small></button>`; });
   return `<div class="faces ${kinds.size > 4 ? 'many' : ''}">${[...kinds].map(([k, us]) => `<button data-ui="kind:${k}" title="${UNITS[k].name}만 고르기">${pic(k, G.nations[me])}<b>${UNITS[k].name}${us.length > 1 ? ` ×${us.length}` : ''}</b>${bar(us.reduce((s, x) => s + x.hp, 0) / us.length / 100, 'hp')}</button>`).join('')}</div>
-  <div class="info">${one ? `<span>${d.str ? `전투력 <b>${d.str}</b>${d.range ? `, 사거리 <b>${d.range}</b>` : ''}` : '전투 불가'}, 체력 <b>${Math.ceil(u.hp)}</b></span>` : `<span>유닛 <b>${list.length}</b>개</span>`}<div class="btns">${one && u.kind === 'settler' ? `<button class="main" ${why || u.path.length ? 'disabled' : cmd({ t: 'found', unit: u.id })}>도시 세우기 <kbd>B</kbd></button>${why ? `<small>${why}</small>` : ''}` : ''}${list.some(x => x.path.length) ? '<button data-ui="stop">멈추기</button>' : ''}${ups.join('')}${one ? `<button data-arm="kill${u.id}" ${cmd({ t: 'disband', unit: u.id })}>${armed === 'kill' + u.id ? '정말 해산할까요?' : '해산'}</button>` : ''}</div></div>`;
+  <div class="info">${one ? `<span>${d.str ? `전투력 <b>${d.str}</b>${d.range ? `, 사거리 <b>${d.range}</b>` : ''}` : u.kind === 'missionary' ? `${G.religions[u.r]?.icon ?? ''} ${G.religions[u.r]?.name ?? ''}, 전도 <b>${u.n}</b>번 남음. 도시를 누르면 전도` : '전투 불가'}, 체력 <b>${Math.ceil(u.hp)}</b></span>` : `<span>유닛 <b>${list.length}</b>개</span>`}<div class="btns">${one && u.kind === 'settler' ? `<button class="main" ${why || u.path.length ? 'disabled' : cmd({ t: 'found', unit: u.id })}>도시 세우기 <kbd>B</kbd></button>${why ? `<small>${why}</small>` : ''}` : ''}${list.some(x => x.path.length) ? '<button data-ui="stop">멈추기</button>' : ''}${ups.join('')}${one ? `<button data-arm="kill${u.id}" ${cmd({ t: 'disband', unit: u.id })}>${armed === 'kill' + u.id ? '정말 해산할까요?' : '해산'}</button>` : ''}</div></div>`;
 }
 export const idleHtml = (G, me) => { const n = G.units.filter(u => u.owner === me), idle = citiesOf(G, me).filter(c => !c.queue.length); return `<div class="info">${idle.length ? `<div class="btns"><small>쉬는 도시</small>${idle.slice(0, 5).map(c => `<button data-ui="city:${c.id}">${esc(c.name)}</button>`).join('')}${idle.length > 5 ? `<small>외 ${idle.length - 5}곳</small>` : ''}</div>` : `<span>유닛 ${n.length}개, 군사력 ${n0(power(G, me))}, 유지비 ${(upkeep(G, me) * RATE * G.speed * 60).toFixed(0)}/분</span>`}</div>`; };
 export function endHtml(G, me, people, mode) {
