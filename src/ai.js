@@ -87,14 +87,14 @@ function produce(G, p, m, units, army, cities, do_) {
   for (const c of cities) {
     if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
     if (have < cities.length && can('u:warrior')) pick = bestUnit(G, c, st);
-    else if (count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
-    else if (!war && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= findSites(G, p, cities)).length > count('settler')) pick = 'u:settler';
+    else if (can('u:scout') && count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
+    else if (!war && can('u:settler') && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= findSites(G, p, cities)).length > count('settler')) pick = 'u:settler';
     if (!pick) for (const k in PROJECTS) if (can('p:' + k) && c === cities.slice().sort((a, b) => b.y.prod - a.y.prod)[0]) pick = 'p:' + k;
     if (!pick) {
       const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 5 : 0.8) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0)) * big / b.cost + (b.sea && !s.port && !cities.some(x => x.queue.includes('b:' + k)) ? (G.opts.type === 'pangaea' ? 0.02 : 0.07) : 0)]; }); // 바다를 건너려면 항구가 하나는 있어야 한다
-      if (have < want && rich) opts.push([bestUnit(G, c, st), 0.045 * st.army * (war ? 3 : 1) * (1 - have / want * 0.6)]);
+      if (have < want && rich && can('u:warrior')) opts.push([bestUnit(G, c, st), 0.045 * st.army * (war ? 3 : 1) * (1 - have / want * 0.6)]);
       const ship = portOk(G, c) && ['battleship', 'frigate', 'galley'].find(k => can('u:' + k)); if (ship && rich) { const ships = army.filter(u => UNITS[u.kind].dom === 'sea').length + cities.reduce((a, x) => a + x.queue.filter(q => UNITS[q.slice(2)]?.dom === 'sea').length, 0), goal = cities.filter(x => coastal(G, x)).length * (G.opts.type === 'pangaea' ? 0.15 : 0.35) * (0.7 + st.army * 0.3) * (war ? 1.5 : 1); if (ships < goal) opts.push(['u:' + ship, 0.05 * (1 - ships / goal * 0.6) * (war ? 2 : 1)]); }
-      opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0]; else if (rich && have < want * 1.3) pick = bestUnit(G, c, st);
+      opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0]; else if (rich && have < want * 1.3 && can('u:warrior')) pick = bestUnit(G, c, st);
     }
     if (pick) do_({ t: 'build', city: c.id, item: pick });
   }
@@ -130,7 +130,9 @@ function diplomacy(G, p, m, do_) {
   const calm = free.filter(o => !s.war.has(o)); if (calm.length) {
     const o = calm.slice().sort((a, b) => s.rel[b] - s.rel[a] + (G.rng.next() - 0.5) * 60)[0], O = G.S[o], my = spareAll(G, p), his = spareAll(G, o), got = countRes(G, p), theirs = countRes(G, o);
     const strategic = k => Object.values(UNITS).some(u => u.res === k && has(G, p, u.tech)), need = Object.keys(his).filter(k => !got[k] && !(s.imp[k] > 0)).sort((a, b) => strategic(b) - strategic(a)), extra = Object.keys(my).filter(k => my[k] > 1 && !theirs[k] && !(O.imp[k] > 0));
-    if (has(G, p, 'kingship') && s.rel[o] > 52 && G.S.filter(x => x.alive && x.ally.size).length < G.S.filter(x => x.alive).length / 2 - 1 && allyBloc(G, p).size + allyBloc(G, o).size <= 3 && O.lord < 0 && s.lord < 0 && !s.ally.has(o) && G.rng.next() < 0.12 * st.rel + 0.03) ask(o, { pact: ['ally'] }, 200);
+    const old = calm.find(o => s.ally.has(o) && s.allyEnd[o] - G.tick < 60 * SEC && s.rel[o] > 40); // 사이가 좋은 동맹은 끝나기 전에 늘리자고 한다
+    if (old !== undefined && ask(old, { pact: ['ally'], aterm: s.rel[old] > 65 ? 1200 : 600 }, 70)) return;
+    if (has(G, p, 'kingship') && s.rel[o] > 52 && G.S.filter(x => x.alive && x.ally.size).length < G.S.filter(x => x.alive).length / 2 - 1 && allyBloc(G, p).size + allyBloc(G, o).size <= 3 && O.lord < 0 && s.lord < 0 && !s.ally.has(o) && G.rng.next() < 0.12 * st.rel + 0.03) ask(o, { pact: ['ally'], aterm: s.rel[o] > 65 ? 1200 : 600 }, 200);
     else if (!s.trade.has(o) && s.trade.size < tradeSlots(G, p) && O.trade.size < tradeSlots(G, o) && has(G, p, 'writing') && s.rel[o] > 0 && G.rng.next() < 0.25 + st.rel * 0.25) ask(o, { pact: ['route'] });
     else if (has(G, p, 'writing') && need.length && G.rng.next() < 0.5) { const k = need[0], n = Math.min(his[k], strategic(k) ? 1 : 2), d = { ...terms(o), want: { res: { [k]: n } }, give: { res: extra[0] ? { [extra[0]]: 1 } : {}, gold: 0 } }, v = judge(G, o, { ...cleanDeal(d), from: p, to: o }), pay = Math.ceil(Math.max(0, -v) * 1.1 / 5) * 5; if (pay < wealth * 0.5) { d.give.gold = pay; ask(o, d, 150); } }
     else if (has(G, p, 'writing') && extra.length && O.gold > 60 * e && G.rng.next() < 0.5) { const k = extra[0], n = Math.min(3, my[k] - 1); const t = terms(o), price = resInfo(k).yield.reduce((a, b) => a + b) * 20 * (0.6 + e * 0.4) * n * (t.term < 0 ? 1.6 : t.term / 300), slow = has(G, p, 'currency') && G.rng.next() < 0.6, each = Math.max(5, Math.round(price / payments(t) / 5) * 5); ask(o, { ...t, give: { res: { [k]: n } }, want: slow ? { pg: Math.min(each, Math.floor(O.gold * 0.5)) } : { gold: Math.min(Math.floor(O.gold * 0.5), Math.round(price / 5) * 5) } }, 150); }

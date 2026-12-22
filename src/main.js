@@ -1,5 +1,5 @@
 import { createView } from './view.js';
-import { createGame, command, step, remod, recalc, citiesOf, fighter, itemCost, cityMax, TICK, MIN_NATIONS, MAX_NATIONS } from './sim.js';
+import { held as taken, createGame, command, step, remod, recalc, citiesOf, fighter, techProblem, itemCost, cityMax, TICK, MIN_NATIONS, MAX_NATIONS } from './sim.js';
 import { applySnapshot, coast } from './sync.js';
 import { runAI } from './ai.js';
 import { hostRoom, joinRoom, fixedRoom, cleanCode, cleanName, cleanRoom, VERSION } from './net.js';
@@ -10,7 +10,9 @@ import { ERAS, UNITS, TECHS, SPEEDS, LEVELS as SKILL, LEVEL_KEYS, levelOf } from
 import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKey } from './mapgen.js';
 import { createTutorial, enterStep, goalsOf, nowOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
-import { esc, icon, chances, controls, pickHtml, topHtml, techHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
+import { techHtml } from './tree.js';
+import { keysHtml, keyAction, takeKey, waitingKey, stopWaiting, codeOf, actionOf, button, boxing } from './keys.js';
+import { esc, icon, chances, controls, topHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
 import { createSound, LEVELS } from './sound.js';
 import { diplomacyHtml, religionHtml, nationHtml, mineHtml, askHtml, askKey, spareAllOf, newFaith, peacePlan, newDeal, counterDeal, extendDeal, editDeal } from './envoy.js';
 
@@ -40,6 +42,8 @@ function nextSound() { sound.set((sound.level + 2) % 3); store('wweSound', Strin
 paintSound(); $('menu').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.classList.contains('sound')) nextSound(); else sound.play('click'); });
 
 // ---------- 메뉴 ----------
+const paintKeys = () => { $('keysBody').innerHTML = touch ? `<dl class="keys">${controls(true)}</dl>` : keysHtml(); };
+$('keys').onclick = () => { paintKeys(); show('controls'); $('controls').scrollTop = 0; }; $('keysBody').onclick = e => { const b = e.target.closest('[data-ui]'); if (b) { keyAction(b.dataset.ui.slice(4)); paintKeys(); } };
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
 const fill = (id, list, pick) => { for (const [k, v] of list) $(id).add(new Option(v, k, k === pick, k === pick)); };
 fill('size', Object.entries(SIZES).map(([k, v]) => [k, `${v.name} (${v.w}×${v.h})`]), 'large'); fill('type', Object.entries(TYPES), 'isles'); fill('speed', Object.entries(SPEEDS).map(([k, v]) => [k, v[0]]), 'normal');
@@ -47,7 +51,7 @@ fill('level', Object.entries(SKILL).map(([k, v]) => [k, v.name]), 'normal'); fil
 $('name').value = store('wweName'); $('roomName').value = store('wweRoom');
 const FIELDS = ['size', 'type', 'speed', 'players', 'level', 'ai', 'seed'], options = () => ({ seed: $('seed').value.trim().toUpperCase() || newSeed(), size: $('size').value, type: $('type').value, speed: $('speed').value, level: $('level').value, ai: $('ai').value, players: +$('players').value });
 const myName = () => { store('wweName', $('name').value.trim()); return cleanName($('name').value); };
-function show(pane) { for (const p of ['home', 'lobby', 'waiting']) $(p).hidden = p !== pane; $('menu').hidden = !pane; $('hud').hidden = !!pane; $('over').hidden = true; if (pane && !demo) openDemo(); }
+function show(pane) { stopWaiting(); for (const p of ['home', 'lobby', 'waiting', 'controls']) $(p).hidden = p !== pane; $('menu').hidden = !pane; $('hud').hidden = !!pane; $('over').hidden = true; if (pane && !demo) openDemo(); }
 function leave() { epoch++; lock?.release().catch(() => {}); lock = null; tutor = null; document.body.classList.remove('learning'); $('loading').hidden = true; room?.close(); room = null; running = false; G = null; later.clear(); stack = -1; aiming = false; bannerQ = []; $('banner').hidden = true; $('news').innerHTML = $('react').innerHTML = ''; }
 function home(message = '') { leave(); fixed = ''; $('error').textContent = message; $('error').hidden = !message; show('home'); }
 function lobby(list, you, o) { // 대기실: 국가마다 깃발을 세운다
@@ -106,17 +110,17 @@ function open3d(again) {
 const act = c => { if (mode === 'guest') room.cmd(c); else { const why = command(G, me, c); if (why) note(why, true); } paintAt = 0; };
 
 // ---------- 화면 정보 ----------
-const PANELS = { tech: ['기술', () => techHtml(G, me)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed, deal)], rel: ['종교', () => religionHtml(G, me, faithNow())], mine: ['우리나라', () => mineHtml(G, me)], nat: ['국가 정보', () => nationHtml(G, me, nat, people)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', () => helpHtml(touch)] };
+const PANELS = { tech: ['기술', () => techHtml(G, me, looked, touch)], pol: ['정치', () => politicsHtml(G, me)], dip: ['외교', () => diplomacyHtml(G, me, people, armed, deal)], rel: ['종교', () => religionHtml(G, me, faithNow())], mine: ['우리나라', () => mineHtml(G, me)], nat: ['국가 정보', () => nationHtml(G, me, nat, people)], win: ['승리 조건', () => victoryHtml(G, me)], help: ['도움말', () => helpHtml(touch)] };
 let deal = null, faith = null, nat = 0, later = new Set(); // 만들고 있는 협상, 만들고 있는 종교, 보고 있는 국가, 나중에 보기로 한 알림
 function faithNow() { const own = G.religions.find(r => r.p === me); if (!faith || faith.G !== G || faith.own !== own) faith = Object.assign(newFaith(G), { G, own }); if (!own && G.religions.some(r => r.icon === faith.icon || r.stem === faith.stem)) faith = Object.assign(newFaith(G), { id: faith.id, G, own }); return faith; }
-function setPanel(p) { deal = null; stack = -1; aiming = false; panel = panel === p ? '' : p; $('panel').hidden = !panel; document.body.classList.toggle('paneling', !!panel); for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.here')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('panelBody').scrollTop = 0; } }
+function setPanel(p) { deal = null; stack = -1; aiming = false; panel = panel === p ? '' : p; $('panel').hidden = !panel; $('panel').className = panel ? 'p-' + panel : ''; if (panel === 'tech') looked = ''; document.body.classList.toggle('paneling', !!panel); for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.ui === 'panel:' + panel); if (panel) { $('panelTitle').textContent = PANELS[panel][0]; put('panelBody', PANELS[panel][1]()); $('panelBody').scrollTop = 0; if (panel === 'tech') $('panelBody').querySelector('.node.focus')?.scrollIntoView({ inline: 'center', block: 'nearest' }); $('panelBody').scrollTop = 0; } }
 const shown = {};
 function put(id, html) { // 바뀐 때만 고쳐 쓰고, 스크롤과 초점은 그대로 둔다
   if (shown[id] === html) return; const el = $(id), keep = el.querySelector('[data-keep]')?.scrollTop, x = el.querySelector('.tree')?.scrollLeft, f = el.contains(document.activeElement) ? document.activeElement : null, tag = f && (f.dataset.do ? `[data-do='${f.dataset.do}']` : f.dataset.ui ? `[data-ui="${f.dataset.ui}"]` : '');
   shown[id] = html; el.innerHTML = html; if (keep) { const k = el.querySelector('[data-keep]'); if (k) k.scrollTop = keep; } if (x) { const t = el.querySelector('.tree'); if (t) t.scrollLeft = x; } if (tag) el.querySelector(tag)?.focus({ preventScroll: true });
 }
 // ---------- 튜토리얼 ----------
-const ctx = () => ({ sel, city, panel, cam: view.cam, touch, armed, deal, faith, stack });
+const ctx = () => ({ sel, city, panel, cam: view.cam, touch, armed, deal, faith, stack, looked });
 const NEXT = '[data-ui="tutorNext"]', seen = q => [...document.querySelectorAll(q)].find(e => !e.disabled && e.offsetParent);
 let aim = null, aimKey = '', lostAt = 0, stepAt = 0; // 지금 화살표로 가리킬 곳: { q: 선택자 } 단추, { tile } 땅, { gesture } 손짓
 function go(i) { if (i >= STEPS.length) return; if (STEPS[i].close) setPanel(''); city = 0; enterStep(tutor, i, ctx()); aimKey = ''; stepAt = performance.now(); $('tutor').scrollTop = 0; const t = nowOf(tutor, ctx())?.tile; if (t >= 0) look(t); paintAt = 0; }
@@ -166,24 +170,21 @@ function paintBadges() {
   for (const b of $('tabs').children) { const p = b.dataset.ui.split(':')[1], n = now[p]?.filter(k => k[0] === '!' || !fresh.seen.has(p + k)).length ?? 0; let i = b.querySelector('.badge'); if (!n) { i?.remove(); continue; } if (!i) { i = document.createElement('i'); i.className = 'badge'; b.append(i); } if (i.textContent !== String(n)) i.textContent = n; }
   return added;
 }
-let hinted = ''; function hintTech() { // 기술에 마우스를 올리면 먼저 필요한 기술과 다음 기술을 밝힌다
-  const t = TECHS.find(t => t.id === hinted); for (const el of document.querySelectorAll('.tree [data-t]')) { const id = el.dataset.t; el.classList.toggle('pre', !!t?.req.includes(id)); el.classList.toggle('post', !!t && TECHS.some(x => x.id === id && x.req.includes(t.id))); }
-}
-$('panelBody').addEventListener('pointerover', e => { if (panel !== 'tech' || e.pointerType === 'touch') return; const id = e.target.closest('[data-t]')?.dataset.t ?? ''; if (id !== hinted) { hinted = id; hintTech(); } });
+let looked = ''; // 기술표에서 자세히 보고 있는 기술. 마우스를 올리면 바뀐다
+$('panelBody').addEventListener('pointerover', e => { if (panel !== 'tech' || e.pointerType === 'touch') return; const id = e.target.closest('.node')?.dataset.t; if (id && id !== looked) { looked = id; paintAt = 0; } });
 function hearTech() { const S = G.S[me], done = studying?.G === G && S.techs.has(studying.id) && S.research !== studying.id; if (paintBadges() || done) sound.play('complete'); studying = { G, id: S.research }; }
 let monk = -1; // 새로 부른 선교사를 바로 고르려고 기억해 둔 번호
 let dressed = 0, labels = [], labelSig = '', paintAt = 0, miniAt = 0;
 function paint(now) {
   if (G.dressRev !== dressed) { dressed = G.dressRev; labelSig = ''; } hearTowns(); hearTech();
   if (monk >= 0) { const u = G.units.find(u => u.kind === 'missionary' && u.owner === me && u.id > monk); if (u) { sel = [u.id]; monk = -1; } }
-  sel = picked().map(u => u.id); const c = G.cities.find(x => x.id === city && x.owner === me && x.y), list = picked(), S = G.S[me]; if (!c) city = 0;
-  put('top', topHtml(G, me)); if (panel) { put('panelBody', PANELS[panel][1]()); if (panel === 'tech' && hinted) hintTech(); } $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c)); put('bottom', list.length ? unitsHtml(G, me, list, armed) : idleHtml(G, me));
+  if (stack >= 0 && !(unitsAt(stack).some(u => sel.includes(u.id)))) stack = -1; sel = picked().map(u => u.id); const c = G.cities.find(x => x.id === city && x.owner === me && x.y), list = picked(), S = G.S[me]; if (!c) city = 0;
+  put('top', topHtml(G, me)); if (panel) { put('panelBody', PANELS[panel][1]()); } $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c, unitsAt(c.tile), aiming === c.id)); put('bottom', list.length ? unitsHtml(G, me, list, armed, stack >= 0 ? unitsAt(stack) : []) : idleHtml(G, me));
   const mail = G.offers.filter(x => x.to === me), ask = !tutor && !panel && S.alive && !G.over ? askHtml(G, me, later.has(askKey(G, me))) : ''; $('ask').hidden = !ask; put('ask', ask);
-  const here = stack >= 0 ? unitsAt(stack) : []; if (!here.length) stack = -1; $('pick').hidden = !here.length; if (here.length) put('pick', pickHtml(G, me, here));
-  $('gather').hidden = !aiming; $('rally').hidden = !(S.rally >= 0); document.body.classList.toggle('aiming', aiming); if (aiming) put('gatherText', `<b>${gatherers().length ? `고른 유닛 ${gatherers().length}개를` : '싸우는 유닛을 모두'} 모을 칸을 ${touch ? '누르세요' : '클릭하세요'}</b>${gatherers().length ? '' : '<small>새로 만드는 유닛도 그곳으로 모입니다</small>'}`);
+  const spot = c ? c.rally ?? -1 : S.rally; flagAt = spot; $('gather').hidden = !aiming; $('rally').hidden = !(spot >= 0); document.body.classList.toggle('aiming', !!aiming); if (typeof aiming === 'number') put('gatherText', `<b>${esc(G.cities.find(x => x.id === aiming)?.name ?? '')}에서 만든 유닛이 모일 칸을 ${touch ? '누르세요' : '클릭하세요'}</b>`); else if (aiming) put('gatherText', `<b>${gatherers().length ? `고른 유닛 ${gatherers().length}개를` : '싸우는 유닛을 모두'} 모을 칸을 ${touch ? '누르세요' : '클릭하세요'}</b>${gatherers().length ? '' : '<small>새로 만드는 유닛도 그곳으로 모입니다</small>'}`);
   const alert = mail.length || (G.vote && S.vote === null); $('dipBtn').classList.toggle('alert', !!alert);
-  const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop, x.r].join()).join('/');
-  if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="${x.owner === me ? 'city:' + x.id : 'nat:' + x.owner}" style="--c:${G.nations[x.owner].color}"><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}${G.religions[x.r] ? ' ' + G.religions[x.r].icon : ''}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
+  const known = G.cities.filter(x => G.known[me].has(x.id)), sig = known.map(x => [x.id, x.owner, x.pop, x.r, taken(G, x)].join()).join('/');
+  if (sig !== labelSig) { labelSig = sig; $('labels').innerHTML = known.map(x => `<button class="label" tabindex="-1" data-ui="${x.owner === me ? 'city:' + x.id : 'nat:' + x.owner}" style="--c:${G.nations[x.owner].color}"><u>${x.pop}</u>${flagSvg(G.nations[x.owner])}<span>${x.capital ? '★ ' : ''}${esc(x.name)}${G.religions[x.r] ? ' ' + G.religions[x.r].icon : ''}${taken(G, x) ? ' <em>점령지</em>' : ''}</span><i></i><s></s></button>`).join(''); labels = known.map((x, i) => ({ id: x.id, tile: x.tile, el: $('labels').children[i] })); }
   const by = new Map(known.map(x => [x.id, x]));
   for (const l of labels) { const x = by.get(l.id); if (!x) continue; const mine = x.owner === me; l.el.children[3].style.width = mine && x.queue.length ? Math.min(100, x.progress / itemCost(G, me, x.queue[0]) * 100) + '%' : '0'; l.el.classList.toggle('theirs', !mine); l.el.classList.toggle('idle', mine && !x.queue.length); const max = mine ? cityMax(x) : Math.max(260, cityMax(x)); l.el.children[4].style.width = x.hp < max - 1 ? Math.max(3, x.hp / max * 100) + '%' : '0'; l.el.classList.toggle('foe', G.S[me].war.has(x.owner)); }
   document.body.classList.toggle('picked', !!sel.length); $('boxBtn').classList.toggle('on', boxMode); $('dropBtn').hidden = !sel.length; document.body.classList.toggle('citying', !!c);
@@ -193,7 +194,8 @@ function paint(now) {
   if (!S.alive && !fell) { fell = true; banner('멸망', '모든 도시를 잃었습니다. 남은 경기는 지켜볼 수 있습니다'); }
   if (G.over && $('over').hidden) { $('over').innerHTML = endHtml(G, me, people, mode); $('over').hidden = false; setPanel(''); }
 }
-let stack = -1, aiming = false; // 유닛 목록을 띄운 칸, 군대를 모을 곳을 고르는 중인지
+let flagAt = -1, stack = -1, aiming = false; // aiming이 숫자면 그 번호 도시의 집결지를 고르는 중
+// // 유닛 목록을 띄운 칸, 군대를 모을 곳을 고르는 중인지
 const unitsAt = t => G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === t), gatherers = () => { const l = picked().filter(u => fighter(u.kind)); return l.length > 1 ? l : []; };
 let found = null; // 찾아 준 자원의 자리
 function findRes(key) { // 본 적 있는 땅에서 가장 가까운 자원을 보여 주고, 빌려줄 수 있는 국가도 알려 준다
@@ -202,7 +204,7 @@ function findRes(key) { // 본 적 있는 땅에서 가장 가까운 자원을 �
   setPanel(''); city = 0; if (t !== undefined) { look(t); found = { t, until: performance.now() + 15000 }; $('found').textContent = `${r.icon} ${r.name}`; }
   card('react', `<span class="sym">${r.icon}</span><div><b>${t === undefined ? `아직 찾은 ${r.name} 자원이 없습니다` : `가장 가까운 ${r.name} 자원입니다`}</b><p>${t === undefined ? '정찰병으로 더 넓은 땅을 살펴보세요.' : G.owner[t] < 0 ? '이 땅 가까이에 도시를 세우면 쓸 수 있습니다.' : `${G.nations[G.owner[t]].name}의 땅입니다. 외교로 빌려 올 수 있습니다.`}${lend}</p></div>`, '#e8b84e', 12000, 2);
 }
-function gatherAt(id) { aiming = false; const l = gatherers(), c = { t: 'gather', to: id }; if (l.length) c.units = l.map(u => u.id); else c.keep = true; act(c); mark(id); navigator.vibrate?.(20); }
+function gatherAt(id) { if (typeof aiming === 'number') { act({ t: 'rally', city: aiming, to: id }); aiming = false; mark(id); return; } aiming = false; const l = gatherers(), c = { t: 'gather', to: id }; if (l.length) c.units = l.map(u => u.id); else c.keep = true; act(c); mark(id); navigator.vibrate?.(20); }
 function card(box, html, color, ms, max) { const d = document.createElement('div'); d.style.setProperty('--c', color); d.innerHTML = html; $(box).append(d); while ($(box).children.length > max) $(box).firstChild.remove(); setTimeout(() => d.remove(), ms); }
 function news(e) { // 글 한 줄로는 놓치기 쉬운 소식
   const n = G.nations[e.o ?? e.p]; if (!n) return;
@@ -225,15 +227,18 @@ let armT; function press(b) {
   if (b.dataset.ui === 'sound') { nextSound(); return; } sound.play(b.dataset.do?.includes('"t":"research"') ? 'tech' : 'click');
   const d = b.dataset; if (d.arm && armed !== d.arm) { armed = d.arm; clearTimeout(armT); armT = setTimeout(() => { armed = ''; paintAt = 0; }, 3000); paintAt = 0; return; } armed = '';
   if (d.do) { const c = JSON.parse(d.do); if (c.t === 'missionary') { const at = G.cities.find(x => x.id === c.city)?.tile; monk = Math.max(0, ...G.units.map(u => u.id)); setPanel(''); city = 0; if (at !== undefined) look(at); } act(c); return; } const [a, v] = (d.ui ?? '').split(':');
+  if (a === 'key') { keyAction(v); b.blur(); } else if (a === 'renew') { if (panel !== 'dip') setPanel('dip'); deal = { ...newDeal(G, me, +v), pact: ['ally'] }; $('panelBody').scrollTop = 0; }
   if (a === 'extend') { const x = G.deals.find(x => x.id === +v); if (x) { deal = extendDeal(x, me); $('panelBody').scrollTop = 0; } }
   else if (a === 'deal' || a === 'threat' || a === 'counter') { if (panel !== 'dip') setPanel('dip'); const x = a === 'counter' && G.offers.find(x => x.id === +v); deal = a === 'counter' ? x ? counterDeal(x) : null : newDeal(G, me, +v, a === 'threat'); $('panelBody').scrollTop = 0; }
-  else if (a === 'dl' && deal) { const [, ...q] = d.ui.split(':'); if (q[0] === 'back') deal = null; else if (q[0] === 'plan') peacePlan(G, me, deal, q[1]); else if (q[0] === 'send') { const { to, ...x } = deal; act({ t: 'offer', to, ...x }); deal = null; } else editDeal(G, me, deal, ['pact', 'term', 'per'].includes(q[0]) ? q : ['side', ...q]); }
+  else if (a === 'dl' && deal) { const [, ...q] = d.ui.split(':'); if (q[0] === 'back') deal = null; else if (q[0] === 'plan') peacePlan(G, me, deal, q[1]); else if (q[0] === 'send') { const { to, ...x } = deal; act({ t: 'offer', to, ...x }); deal = null; } else editDeal(G, me, deal, ['pact', 'term', 'per', 'aterm'].includes(q[0]) ? q : ['side', ...q]); }
   else if (a === 'nat') { if (+v === me) { if (panel !== 'mine') setPanel('mine'); } else { nat = +v; if (panel !== 'nat') setPanel('nat'); $('panelBody').scrollTop = 0; } } else if (a === 'later') later.add(v);
   else if (a === 'rf') { const f = faithNow(), [, k, x] = d.ui.split(':'); if (k === 'name') { const n = newFaith(G, f); f.stem = n.stem; f.form = n.form; } else f[k] = x; }
-  else if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { if (panel) setPanel(''); city = +v; sel = []; const t = G.cities.find(c => c.id === city).tile; stack = unitsAt(t).length ? t : -1; lookCity(t); }
-  else if (a === 'pk') { const l = unitsAt(stack), [, k, one] = d.ui.split(':'); if (k) { const m = k === 'all' ? l : l.filter(u => u.kind === k); sel = (one ? m.slice(0, 1) : m).map(u => u.id); city = 0; } stack = -1; }
+  else if (a === 'panel') setPanel(v); else if (a === 'closePanel') setPanel(''); else if (a === 'close') city = 0; else if (a === 'city') { if (panel) setPanel(''); city = +v; sel = []; lookCity(G.cities.find(c => c.id === city).tile); }
+  else if (a === 'pk') { const l = unitsAt(city ? G.cities.find(x => x.id === city).tile : stack), [, k, one] = d.ui.split(':'); if (k) { const m = k === 'all' ? l : l.filter(u => u.kind === k); sel = (one ? m.slice(0, 1) : m).map(u => u.id); if (city) { stack = l[0]?.tile ?? -1; } city = 0; } }
+  else if (a === 'tc') { looked = v; if (!touch && !techProblem(G, me, v)) { sound.play('tech'); act({ t: 'research', tech: v }); } } else if (a === 'tl') { looked = v; paintAt = 0; setTimeout(() => document.querySelector(`.node[data-t="${v}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }), 250); }
+  else if (a === 'cityrally') aiming = aiming === +v ? false : +v;
   else if (a === 'find') findRes(v);
-  else if (a === 'gather') { const on = !aiming; if (panel) setPanel(''); city = 0; stack = -1; aiming = on; } else if (a === 'unrally') act({ t: 'gather', to: -1 }); else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
+  else if (a === 'gather') { const on = !aiming; if (panel) setPanel(''); city = 0; stack = -1; aiming = on; } else if (a === 'unrally') act(city ? { t: 'rally', city, to: -1 } : { t: 'gather', to: -1 }); else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
   else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
   else if (a === 'army') pickArmy(); else if (a === 'idle') nextIdle(); else if (a === 'home') goHome(); else if (a === 'box') boxMode = !boxMode; else if (a === 'drop') { sel = []; mouse = null; } else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => note('전체 화면을 쓸 수 없습니다', true)); }
   else if (a === 'tutorNext') go(tutor.at + 1); else if (a === 'tutorSolo') $('solo').onclick(); else if (a === 'quit') home(); else if (a === 'again') { if (mode === 'host') { running = false; G = null; $('seed').value = newSeed(); room.set(options()); room.again(); } else { leave(); mode = 'solo'; $('seed').value = newSeed(); solo(); } } else if (a === 'menu') { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = '나가기'; home(); } else { b.dataset.sure = '1'; b.textContent = '정말 나갈까요?'; setTimeout(() => { delete b.dataset.sure; b.textContent = '나가기'; }, 3000); } }
@@ -290,7 +295,7 @@ function order(id) { if (sel.length) { sound.play('click'); mouse = null; act({ 
 cv.oncontextmenu = e => e.preventDefault();
 cv.onpointerdown = e => { if (!running) return; cv.setPointerCapture(e.pointerId); const finger = e.pointerType === 'touch';
   if (finger) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(drag?.hold); $('box').style.display = 'none'; if (fingers.size > 1) { drag = null; if (fingers.size === 2) pinch = { ...spread(), turn: 0, on: false }; return; } }
-  drag = { finger,  x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: e.button, moved: 0, box: e.button === 0 && e.shiftKey || finger && boxMode };
+  drag = { finger,  x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, b: button(e), moved: 0, box: button(e) === 0 && boxing(e) || finger && boxMode };
   if (finger && !boxMode) { const d = drag, id = view.pick(d.x, d.y); d.hold = setTimeout(() => { if (drag === d && d.moved < 10 && id >= 0) { drag = null; order(id); } }, 550); } // 길게 누르면 내 도시나 유닛이 있는 칸으로도 보낸다
 };
 cv.onpointermove = e => {
@@ -308,12 +313,12 @@ cv.onpointerup = e => {
   if (d.b === 2) { if (sel.length) { act({ t: 'move', units: sel, to: id }); mark(id); } return; } if (d.b) return; if (d.finger && !d.box) { tap(id, e.clientX, e.clientY); return; }
   const here = G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === id);
   if (d.box) { const ids = here.map(u => u.id); sel = ids.every(i => sel.includes(i)) ? sel.filter(i => !ids.includes(i)) : [...new Set([...sel, ...ids])]; city = 0; return; }
-  pickTile(id);
-};
-function pickTile(id) { // 한 번 누르면 그 칸의 유닛을 모두 목록으로 띄운다. 도시를 다시 누르면 유닛을 모두 고른다
-  const here = unitsAt(id), c = G.cities.find(x => x.tile === id && x.owner === me), open = c && !(city === c.id && here.length); city = open ? c.id : 0; sel = open ? [] : here.map(u => u.id); stack = here.length > (open ? 0 : 1) ? id : -1;
+  pickTile(id); const again = twice.id === id && e.timeStamp - twice.t < 350; twice = again ? { id: -1, t: 0 } : { id, t: e.timeStamp }; if (again) pickAlike();
+}; let twice = { id: -1, t: 0 };
+function pickTile(id) { // 한 번 누르면 그 칸의 유닛을 모두 고른다. 도시는 도시 창에 안의 유닛이 함께 나오고, 다시 누르면 유닛을 모두 고른다
+  const here = unitsAt(id), c = G.cities.find(x => x.tile === id && x.owner === me), open = c && !(city === c.id && here.length); city = open ? c.id : 0; sel = open ? [] : here.map(u => u.id); stack = here.length > 1 && !open ? id : -1;
 }
-cv.ondblclick = e => { if (touch) return; const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); };
+function pickAlike() { const u = picked()[0]; if (u) sel = G.units.filter(x => x.owner === me && x.kind === u.kind && distance(G.map, x.tile, u.tile) < 9).map(x => x.id); }
 cv.onpointerleave = e => { if (e.pointerType !== 'touch') mouse = null; };
 cv.addEventListener('wheel', e => { e.preventDefault(); if (running) view.cam.tdist *= Math.exp(Math.sign(e.deltaY) * 0.13); }, { passive: false });
 function mark(tile) { const o = center(G.map, tile), p = view.project(o.x, view.groundY(tile), o.z); if (!p) return; const d = document.createElement('i'); d.className = 'ping' + (G.cities.some(c => c.tile === tile && G.S[me].war.has(c.owner)) || G.units.some(u => u.tile === tile && G.S[me].war.has(u.owner)) ? ' foe' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; $('hud').append(d); setTimeout(() => d.remove(), 500); }
@@ -322,16 +327,14 @@ function pan(x, z) { const c = Math.cos(view.cam.tyaw), s = Math.sin(view.cam.ty
 function pickArmy() { stack = -1; sel = G.units.filter(u => u.owner === me && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
 function nextIdle() { stack = -1; const idle = G.units.filter(u => u.owner === me && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
 function goHome() { stack = -1; const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { lookCity(c.tile); city = c.id; sel = []; } }
-const HOT = { KeyT: 'tech', KeyP: 'pol', KeyN: 'dip', KeyR: 'rel', KeyV: 'win', KeyH: 'help', KeyC: 'mine' };
+const DO = { found: () => { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }, army: pickArmy, gather: () => press({ dataset: { ui: 'gather' } }), idle: nextIdle, home: goHome, grid: () => view.toggleGrid() };
+addEventListener('keydown', e => { // 조작키 설정에서 새 키를 기다리는 중이면 그 키는 게임에 쓰지 않는다
+  if (!waitingKey()) { if (e.code === 'Escape' && !$('controls').hidden) show('home'); return; } e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { takeKey(e.code); paintKeys(); paintAt = 0; }
+}, true);
 addEventListener('keydown', e => {
   if (!running || e.target.matches('input,select') || e.ctrlKey || e.metaKey || e.altKey) return; keys.add(e.code); paintAt = 0;
-  if (HOT[e.code]) setPanel(HOT[e.code]);
-  if (e.code === 'Escape') { if (aiming || stack >= 0) { aiming = false; stack = -1; } else if (panel) setPanel(''); else { city = 0; sel = []; } }
-  if (e.code === 'KeyL') view.toggleGrid(); if (e.code === 'KeyG') press({ dataset: { ui: 'gather' } });
-  if (e.code === 'KeyB') { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }
-  if (e.code === 'KeyF') pickArmy();
-  if (e.code === 'Tab') { e.preventDefault(); nextIdle(); }
-  if (e.code === 'Space' && !e.target.matches('button')) { e.preventDefault(); goHome(); }
+  if (e.code === 'Escape') { if (aiming || stack >= 0) { aiming = false; stack = -1; } else if (panel) setPanel(''); else { city = 0; sel = []; } return; }
+  const a = actionOf(e.code); if (!a || e.code === 'Space' && e.target.matches('button')) return; e.preventDefault(); if (PANELS[a]) setPanel(a); else DO[a]?.();
 });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear()); addEventListener('resize', view.resize);
 addEventListener('beforeunload', e => { if (running && mode === 'host' && people.filter(p => p.human).length > 1) e.preventDefault(); });
@@ -353,16 +356,16 @@ function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!running) { if (demo) demoFrame(dt); return; }
   if (mode === 'guest') coast(G, me, dt);
   if (now - paintAt > 200 && now > stillAt) { paintAt = now; paint(now); }
-  const on = (...k) => k.some(x => keys.has(x)) ? 1 : 0, v = view.cam.dist * 0.95 * dt;
-  pan((on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft')) * v, (on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp')) * v); view.cam.tyaw += (on('KeyQ') - on('KeyE')) * dt * 1.8; view.clampCam();
+  const on = (id, arrow) => keys.has(codeOf(id)) || arrow && !actionOf(arrow) && keys.has(arrow) ? 1 : 0, v = view.cam.dist * 0.95 * dt;
+  pan((on('right', 'ArrowRight') - on('left', 'ArrowLeft')) * v, (on('down', 'ArrowDown') - on('up', 'ArrowUp')) * v); view.cam.tyaw += (on('turnL') - on('turnR')) * dt * 1.8; view.clampCam();
   hover = mouse && !drag ? view.pick(mouse.x, mouse.y) : -1;
   view.frame(dt, { selected: sel, hover }); tooltip();
   const far = view.cam.dist > 40; for (const { tile, el } of labels) { const o = center(G.map, tile), p = view.project(o.x, view.groundY(tile) + 1.35, o.z), off = !p || p.x < -120 || p.y < -20 || p.x > innerWidth + 120 || p.y > innerHeight + 60; if (el.hidden !== off) el.hidden = off; if (!off) el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%) scale(${far ? 0.8 : 1})`; }
-  const low = innerWidth < innerHeight && innerWidth <= 820 && city ? innerHeight * 0.54 - 47 : innerHeight, pin = (el, t, h, keep) => { if (el.hidden) return; const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + h, o.z), w = el.offsetWidth / 2 + 6, tall = el.offsetHeight; el.style.transform = p && (keep || p.x > 0 && p.x < innerWidth && p.y > 50 && p.y < innerHeight) ? `translate(${Math.max(w, Math.min(innerWidth - w, p.x))}px,${Math.max(60, Math.min(low - tall - 10, p.y))}px) translateX(-50%)` : 'translate(-999px,0)'; }; pin($('pick'), stack, -0.7, true); pin($('rally'), G.S[me].rally, 1); $('found').hidden = !(found && now < found.until); if (!$('found').hidden) pin($('found'), found.t, 0.9);
+  const low = innerWidth < innerHeight && innerWidth <= 820 && city ? innerHeight * 0.54 - 47 : innerHeight, pin = (el, t, h, keep) => { if (el.hidden) return; const o = center(G.map, t), p = view.project(o.x, view.groundY(t) + h, o.z), w = el.offsetWidth / 2 + 6, tall = el.offsetHeight; el.style.transform = p && (keep || p.x > 0 && p.x < innerWidth && p.y > 50 && p.y < innerHeight) ? `translate(${Math.max(w, Math.min(innerWidth - w, p.x))}px,${Math.max(60, Math.min(low - tall - 10, p.y))}px) translateX(-50%)` : 'translate(-999px,0)'; }; pin($('rally'), flagAt, 1); $('found').hidden = !(found && now < found.until); if (!$('found').hidden) pin($('found'), found.t, 0.9);
   placeAim(); const w = view.cam.dist * 1.25; Object.assign($('eye').style, { left: (view.cam.x / (G.map.w * SQ3) * 100) + '%', top: (view.cam.z / (G.map.h * 1.5) * 100) + '%', width: (w / (G.map.w * SQ3) * 100) + '%', height: (w * 0.6 / (G.map.h * 1.5) * 100) + '%' });
 }
 requestAnimationFrame(loop);
 const hash = location.hash; if (hash.startsWith('#r=')) { try { $('roomName').value = cleanRoom(decodeURIComponent(hash.slice(3))); $('fixed').classList.add('call'); } catch { /* 잘못된 주소 */ } } else if (cleanCode(hash).length === 5) { $('joinCode').value = cleanCode(hash); $('join').classList.add('call'); }
 if (!document.fullscreenEnabled) $('fullBtn').remove(); document.addEventListener('gesturestart', e => e.preventDefault()); $('hud').oncontextmenu = e => e.preventDefault();
-$('version').textContent = VERSION; $('keysBody').innerHTML = controls(touch); $('keys').open = innerWidth > 1000 && innerHeight > 600; show('home');
+$('version').textContent = VERSION; show('home');
 window.__wwe = { sound, cmd: (p, c) => command(G, p, c), get G() { return G; }, get me() { return me; }, get mode() { return mode; }, get tutor() { return tutor; }, get sel() { return sel; }, set sel(v) { sel = v; }, view, act, step, runAI }; // 자동 검사용

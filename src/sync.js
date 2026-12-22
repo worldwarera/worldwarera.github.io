@@ -3,7 +3,7 @@ import { popOf, updateFog, remod, recalc, moveCost, canEnter, score, itemRate, i
 import { spareAll, army } from './diplomacy.js';
 import { dress } from './names.js';
 import { UNITS, KINDS } from './data.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'vote', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'port'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'vote', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'port', 'allyEnd'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
@@ -13,7 +13,7 @@ export function snapshotFor(G, p, sent, full = true) {
   s.f = G.fx.filter(f => f[0] > (sent.fx ?? 0) && (fog[f[1]] === 2 || fog[f[2]] === 2)); sent.fx = G.tick;
   if (sent.rev !== rev) { sent.rev = rev; full = true; s.c = G.cities.filter(c => G.known[p].has(c.id)).map(c => [c.id, c.owner, c.home, c.tile, c.name, +c.capital, c.territory, c.pop, c.b, c.r ?? -1, c.was ?? -1]); }
   if (full) {
-    s.q = G.cities.filter(c => c.owner === p).map(c => [c.id, c.queue, r1(c.progress), r1(c.food)]);
+    s.q = G.cities.filter(c => c.owner === p).map(c => [c.id, c.queue, r1(c.progress), r1(c.food), c.auto && { ...c.auto, n: {} }, c.rally ?? -1]);
     s.m = { gold: r1(S.gold), sci: r1(S.sci), cul: r1(S.cul), faith: r1(S.faith), inc: S.inc, pol: S.pol, techs: [...S.techs], ally: [...S.ally], trade: [...S.trade], since: S.since };
     for (const k of STATES) s.m[k] = S[k];
     s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), +o.ease, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith), o.rel.map(Math.round), popOf(G, i)] : [+o.alive]);
@@ -36,7 +36,7 @@ export function applySnapshot(G, me, s) {
     G.owner.fill(-1); for (const c of G.cities) for (const t of c.territory) G.owner[t] = c.owner; G.known[me] = new Set(G.cities.map(c => c.id)); G.cityRev++; G.cityAt = new Map(G.cities.map(c => [c.tile, c]));
   }
   const by = new Map(G.cities.map(c => [c.id, c])); for (const [id, hp] of s.h) { const c = by.get(id); if (c) c.hp = hp; }
-  if (s.q) for (const [id, queue, progress, food] of s.q) { const c = by.get(id); if (c) { Object.assign(c, { queue, progress, food }); recalc(G, c); } }
+  if (s.q) for (const [id, queue, progress, food, auto, rally] of s.q) { const c = by.get(id); if (c) { Object.assign(c, { queue, progress, food, auto: auto ?? undefined, rally }); recalc(G, c); } }
   if (s.d) [G.offers, G.deals] = s.d; if (s.v) [G.vote, G.nextVote, G.leader, G.relWin] = s.v; if (s.g) for (const [id, ...f] of s.g[1]) { const c = by.get(id); if (c) c.f = f; } if (s.o) G.over = s.o;
   G.fx.push(...s.f); G.tick = s.k; while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); updateFog(G, me);
 }

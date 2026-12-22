@@ -120,7 +120,7 @@ export const BELIEFS = {
 // think: 몇 틱마다 생각하는지, tech/build/faith: 고를 것이 생긴 뒤 망설이는 시간(초), slow: 정치, 외교, 구매를 살피는 간격의 배수
 export const LEVELS = { easy: { name: '쉬움', think: 90, tech: 30, build: 20, faith: 90, slow: 2.2 }, normal: { name: '보통', think: 45, tech: 10, build: 7, faith: 40, slow: 1.4 }, hard: { name: '어려움', think: 30, tech: 3, build: 2, faith: 15, slow: 1 }, expert: { name: '매우 어려움', think: 20, tech: 0, build: 0, faith: 0, slow: 0.7 } }, LEVEL_KEYS = Object.keys(LEVELS);
 export const levelOf = (opts, p) => LEVEL_KEYS[opts?.ai?.[p]] ?? (Object.hasOwn(LEVELS, opts?.level ?? '') ? opts.level : 'normal');
-export const FOUND_FAITH = 45, FAITH_SHARE = 0.65, FAITH_HOLD = 90; // 종교 승리: 살아 있는 국가의 65%가 90초 동안 믿는다
+export const FOUND_FAITH = 45, FAITH_SHARE = 0.8, FAITH_CITY = 2 / 3, FAITH_HOLD = 180; // 종교 승리: 살아 있는 국가의 80%가, 저마다 도시 3분의 2 넘게 180초 동안 믿는다
 
 export const WIN = { conquest: '정복 승리', science: '과학 승리', culture: '문화 승리', diplomacy: '외교 승리', religion: '종교 승리' };
 export const CULTURE_GOAL = 80000, VOTE_ERA = 6, VOTE_EVERY = 240, SPEEDS = { fast: ['빠름', 1.5], normal: ['보통', 1], slow: ['느림', 0.7] };
@@ -129,7 +129,7 @@ export const CULTURE_GOAL = 80000, VOTE_ERA = 6, VOTE_EVERY = 240, SPEEDS = { fa
 // 기술 화면에 쓰는 설명: 이 기술로 무엇이 열리고 그것이 무엇을 하는지. pic은 유닛 그림
 const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, SPECIAL = {
   writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 과학, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금, 과학, 신앙을 주고받습니다']],
-  kingship: [['동맹', '함께 보고 함께 지킵니다. 세 나라까지'], ['항복과 보호국', '전쟁을 끝내며 상대를 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
+  kingship: [['동맹', '유효기한을 정해 함께 보고 함께 지킵니다. 세 나라까지'], ['항복과 보호국', '전쟁을 끝내며 상대를 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
   ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다'], ['신앙 거래', '협상에서 주고받을 수 있습니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
   sailing: [['얕은 바다 건너기', '도시에 항구를 지으면 유닛이 배를 타고 가까운 바다를 건넙니다']], navigation: [['먼바다 건너기', '항구가 있으면 유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 식민지로 삼습니다']],
 };

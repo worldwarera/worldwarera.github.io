@@ -1,7 +1,7 @@
 // 종교: 창시, 전파, 전도, 종교 승리. 규칙 계산은 방장 쪽에서만 돈다.
-import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_HOLD } from './data.js';
+import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD } from './data.js';
 import { distance } from './hex.js';
-import { SEC, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits } from './sim.js';
+import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits } from './sim.js';
 
 export const STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리'], FORM = ['교', '신앙', '교단', '의 길'];
 export const MARK = ['☀️', '🌙', '⭐', '🔥', '🌊', '🌳', '⚡', '🕊️', '👁️', '🌸', '🔔', '🐍', '🦅', '🐚', '🍃', '💠'];
@@ -22,7 +22,7 @@ export function creedProblem(G, p, r) {
   const left = Math.ceil((s.creedAt - G.tick) / SEC) + CREED_WAIT; return left > 0 ? `${left}초 뒤에 바꿀 수 있습니다` : '';
 }
 export function reformProblem(G, p) { const r = G.religions[religionOf(G, p)]; if (!r) return '먼저 종교를 만들어야 합니다'; if (r.b.length > 1) return '이미 개혁했습니다'; if (!has(G, p, 'theology')) return '신학 기술이 필요합니다'; if (G.S[p].faith < reformCost) return `신앙 ${reformCost}이 필요합니다`; return ''; }
-export function missionaryProblem(G, p, c) { if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (!(c.r >= 0)) return '종교를 믿는 도시여야 합니다'; if (!c.b.some(b => b === 'shrine' || b === 'temple' || b === 'cathedral')) return '성소나 신전이 필요합니다'; if (G.S[p].faith < missionaryCost(G, p)) return `신앙 ${missionaryCost(G, p)}이 필요합니다`; return ''; }
+export function missionaryProblem(G, p, c) { if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (held(G, c)) return HELD; if (!(c.r >= 0)) return '종교를 믿는 도시여야 합니다'; if (!c.b.some(b => b === 'shrine' || b === 'temple' || b === 'cathedral')) return '성소나 신전이 필요합니다'; if (G.S[p].faith < missionaryCost(G, p)) return `신앙 ${missionaryCost(G, p)}이 필요합니다`; return ''; }
 export function feastProblem(G, p) { const s = G.S[p]; if (!(s.r >= 0)) return '먼저 국교를 정해야 합니다'; if (s.feast) return `축제가 ${s.feast}초 남았습니다`; if (s.faith < feastCost(G, p)) return `신앙 ${feastCost(G, p)}이 필요합니다`; return ''; }
 
 // 한 종교의 신자가 늘면 다른 종교와 무신자는 그만큼 준다. 값은 신자 비율(%)
@@ -73,9 +73,9 @@ export function religionTick(G) { // 5초에 한 번: 가까운 도시와 교역
   for (const c of G.cities) if (c.r >= 0 && c.r === G.S[c.owner].creed && c.f[c.r] < 100) convert(c, c.r, 0.8 * G.speed); // 국교를 믿는 도시는 조금씩 믿음을 되찾는다
   for (const c of G.cities) settleCity(G, c); tally(G); judge(G);
 }
-export function tally(G) { // 종교 승리는 도시 절반 넘게 믿는 국가 수로 센다. 국교(s.r)는 국가가 고른 종교고, 믿는 도시가 모두 사라지면 없어진다
+export function tally(G) { // 종교 승리는 도시 3분의 2 이상이 믿는 국가 수로 센다. 국교(s.r)는 국가가 고른 종교고, 믿는 도시가 모두 사라지면 없어진다
   for (const r of G.religions) r.n = r.c = 0;
-  G.S.forEach((s, p) => { if (!s.alive) return; const cs = citiesOf(G, p), n = G.religions.map(() => 0); for (const c of cs) if (c.r >= 0) { n[c.r]++; G.religions[c.r].c++; } const r = n.findIndex(v => v > cs.length / 2); if (r >= 0) G.religions[r].n++; if (r !== s.maj) { s.maj = r; if (r >= 0 && r !== s.creed) say(G, p, `도시 절반이 ${G.religions[r].icon} ${G.religions[r].name} 믿음. 종교 화면에서 국교로 정할 수 있습니다`); }
+  G.S.forEach((s, p) => { if (!s.alive) return; const cs = citiesOf(G, p), n = G.religions.map(() => 0); for (const c of cs) if (c.r >= 0) { n[c.r]++; G.religions[c.r].c++; } const r = n.findIndex(v => v > cs.length / 2); if (r >= 0 && n[r] >= cs.length * FAITH_CITY) G.religions[r].n++; if (r !== s.maj) { s.maj = r; if (r >= 0 && r !== s.creed) say(G, p, `도시 절반이 ${G.religions[r].icon} ${G.religions[r].name} 믿음. 종교 화면에서 국교로 정할 수 있습니다`); }
     if (s.creed >= 0 && !n[s.creed]) { say(G, p, `${G.religions[s.creed].name}: 믿는 도시가 없어 무교가 됐습니다`); s.creed = -1; } if (s.creed !== s.r) { s.r = s.creed; remod(G, p); say(G, p, s.r >= 0 ? `국교: ${G.religions[s.r].icon} ${G.religions[s.r].name}` : '이제 무교 국가입니다'); } });
 }
 function judge(G) {
