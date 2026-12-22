@@ -14,7 +14,7 @@ const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [
 const FOG_COLOR = '#1b2733';
 const SUB = 4, VERTS = 6 * (SUB + 1) ** 2, CHUNK = 12, AREA = 24; // 화면 밖 조각은 그리지 않도록 지형과 소품을 나눠 담는다
 
-export function createView(canvas) {
+export function createView(canvas, sound) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   const phone = matchMedia('(pointer: coarse)').matches; // 휴대폰은 조금 가볍게 그린다
   renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.6 : 2));
@@ -245,7 +245,11 @@ export function createView(canvas) {
   function dropUnit(v) { root.remove(v.m, v.bar); if (v.f) flags.delete(v.f); kits.push(v.kit); }
 
   // ---------- 전투 ----------
-  const barGeo = new THREE.PlaneGeometry(1, 1), barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false })), effects = createEffects();
+  const barGeo = new THREE.PlaneGeometry(1, 1), barMats = ['#1a1410', '#7fd35a', '#f0b13c', '#e2503a'].map(color => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false })), effects = createEffects(hear);
+  function hear(name, x, z, wait = 0) { // 보고 있는 곳에서 멀거나 높이 올라가 있으면 작게 들린다
+    if (reveal) return; const d = Math.hypot(x - cam.x, z - cam.z), far = Math.max(0, 1 - d / (cam.dist * 0.9 + 4)), p = project(x, 0.3, z); if (far && p) sound?.play(name, far * Math.min(1, 14 / cam.dist), Math.max(-0.7, Math.min(0.7, (p.x / innerWidth - 0.5) * 1.4)), wait);
+  }
+  let stepAt = 0;
   let doomed = new Set(), corpses = [];
   // 근접 부대는 적 쪽으로 다가가 맞붙는다(타일 가운데에서 나아가는 거리)
   const REACH = kind => { const d = UNITS[kind]; return !d || d.range || d.dom ? 0 : ['musketeer', 'rifleman', 'infantry', 'mech'].includes(kind) ? 0.16 : ['tank', 'mbt'].includes(kind) ? 0.2 : ['pikeman', 'spearman'].includes(kind) ? 0.36 : 0.5; };
@@ -317,7 +321,7 @@ export function createView(canvas) {
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
     if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
-    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0;
+    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity };
     for (const u of G.units) {
       alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
       const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const old = v; dropUnit(v); v = newUnitView(u, afloat, old); unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
@@ -333,7 +337,7 @@ export function createView(canvas) {
       const size = inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size);
       let lx = 0, lz = 0; const roll = dom === 'sea' || afloat ? 1 : 0; if (foot) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } else if (roll) { lx = Math.sin(U.uTime.value * 1.3 + u.id) * 0.035; lz = Math.sin(U.uTime.value * 1.7 + u.id * 2) * 0.05; } else lz = -bank; // 비탈에서는 땅을 따라 기울고, 물 위에서는 흔들린다
       const lim = v => THREE.MathUtils.clamp(v, -0.5, 0.5), stiff = foot && UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * stiff - m.rotation.x) * ease(12); m.rotation.z += (lim(lz) * stiff - m.rotation.z) * ease(dom === 'air' ? 4 : 12);
-      const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; v.kit.anim.set(v.dist, v.go, v.atk, v.eng);
+      const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; if (foot && v.go > 0.5) { const d = Math.hypot(x - cam.x, z - cam.z); if (d < walk.d) walk = { d, x, z }; } v.kit.anim.set(v.dist, v.go, v.atk, v.eng);
       m.position.set(x, p.y, z); if (dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
       if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * ease(dom === 'sea' ? 5 : 11); }
       if (u.hp < 99 || sel.has(u.id)) { v.bar.visible = true; const h = Math.max(0.02, u.hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); v.bar.position.set(x, m.position.y + (UNITS[u.kind].dom === 'air' ? 1.95 : 0.82), z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(Math.max(1, cam.dist / 16)); }
@@ -344,7 +348,7 @@ export function createView(canvas) {
       unitViews.delete(id); if (!doomed.has(id) || !v.m.visible || corpses.length > 40) { dropUnit(v); continue; }
       const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });
     }
-    doomed.clear();
+    doomed.clear(); if (walk.d < Infinity && U.uTime.value > stepAt) { stepAt = U.uTime.value + 0.36; hear('walk', walk.x, walk.z); } // 걷는 소리는 가장 가까운 부대 하나만
     for (const f of flags) f.rotation.y = cam.yaw - f.parent.rotation.y;
     const su = selected.length ? G.units.find(u => u.id === selected[0]) : null; pathLine.visible = !!su && su.path.length > 0;
     if (pathLine.visible) { pathLine.geometry.dispose(); pathLine.geometry = new THREE.BufferGeometry().setFromPoints(su.path.map(t => { const c = center(G.map, t); return new THREE.Vector3(c.x, (fog[t] ? groundY(t) : 0) + 0.1, c.z); })); }

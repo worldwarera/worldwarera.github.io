@@ -14,13 +14,15 @@ const SHOT = {
 };
 const BY_KIND = { 1: SHOT.archer, 2: SHOT.artillery, 3: SHOT.rifleman };
 
-export function createEffects() {
+const GUNS = ['musketeer', 'rifleman', 'infantry', 'mech'];
+export function createEffects(hear = () => {}) { // hear(소리, x, z, 몇 초 뒤)
   let list = []; const FULL = 160, spread = r => (Math.random() - 0.5) * r;
   const add = (root, geo, mat, o) => { if (list.length >= FULL) return; const m = new THREE.Mesh(GEO[geo], MAT[mat]); m.visible = false; root.add(m); list.push({ m, t: 0, wait: 0, life: 0.4, arc: 0, size: 1, ...o }); };
   const puff = (root, mat, x, y, z, size, life, wait = 0, rise = 0.25) => add(root, 'puff', mat, { a: [x, y, z], b: [x + spread(0.25 * size), y + rise, z + spread(0.25 * size)], life, wait, size, puff: true });
-  function boom(root, x, y, z, k = 1) { puff(root, 'spark', x, y, z, 1.7 * k, 0.16); puff(root, 'fire', x, y, z, 2.6 * k, 0.34, 0.03); for (let i = 0; i < 4; i++) puff(root, 'smoke', x + spread(0.4 * k), y + 0.05, z + spread(0.4 * k), (1.5 + Math.random()) * k, 0.9, 0.12 + i * 0.05, 0.55); }
+  function boom(root, x, y, z, k = 1) { hear('explosion', x, z); puff(root, 'spark', x, y, z, 1.7 * k, 0.16); puff(root, 'fire', x, y, z, 2.6 * k, 0.34, 0.03); for (let i = 0; i < 4; i++) puff(root, 'smoke', x + spread(0.4 * k), y + 0.05, z + spread(0.4 * k), (1.5 + Math.random()) * k, 0.9, 0.12 + i * 0.05, 0.55); }
   function impact(root, what, [x, y, z], water) {
     if (water && what !== 'hit') { for (let i = 0; i < 4; i++) puff(root, 'splash', x + spread(0.35), 0.05, z + spread(0.35), 1.6, 0.5, i * 0.03, 0.6); if (what === 'dust') return; }
+    if (what === 'hit' || what === 'dust') hear('hit', x, z);
     if (what === 'hit') puff(root, 'spark', x, y, z, 0.7, 0.14); else if (what === 'dust') for (let i = 0; i < 5; i++) puff(root, 'dust', x + spread(0.4), y - 0.12, z + spread(0.4), 1.3 + Math.random(), 0.6, i * 0.03, 0.3); else boom(root, x, y, z, what === 'big' ? 1.35 : 1);
   }
   return {
@@ -31,8 +33,9 @@ export function createEffects() {
       const dx = to.x - from.x, dz = to.z - from.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
       if (kind === 5) { for (let i = 0; i < 3; i++) add(root, 'puff', 'gold', { a: [from.x, from.y + 0.7, from.z], b: [to.x + spread(0.4), to.y + 0.3, to.z + spread(0.4)], life: 0.8, wait: 0.25 + i * 0.12, arc: 0.5, size: 0.55 }); return; }
       const s = SHOT[unit] ?? (unit === 'city' || unit === 'far' ? BY_KIND[kind] : null);
-      if (!s) { for (let i = 0; i < 3; i++) { const k = 0.62 + spread(0.12); puff(root, 'spark', from.x + dx * k + spread(0.5), from.y + 0.42 + spread(0.15), from.z + dz * k + spread(0.5), 0.75, 0.16, 0.24 + i * 0.13, 0.03); } return; }
+      if (!s) { for (let i = 0; i < 3; i += 2) { hear('swing', from.x, from.z, 0.12 + i * 0.13); hear('hit', to.x, to.z, 0.24 + i * 0.13); } for (let i = 0; i < 3; i++) { const k = 0.62 + spread(0.12); puff(root, 'spark', from.x + dx * k + spread(0.5), from.y + 0.42 + spread(0.15), from.z + dz * k + spread(0.5), 0.75, 0.16, 0.24 + i * 0.13, 0.03); } return; }
       const [geo, mat, n, wait, life, arc, hit, gap] = s, air = unit === 'bomber', h = unit === 'city' || unit === 'far' ? 0 : geo === 'stone' ? 0.6 : unit === 'rocket' ? 0.55 : 0.42;
+      const shots = GUNS.includes(unit) || kind === 3 && !SHOT[unit] ? 'gun' : geo === 'arrow' || geo === 'stone' ? 'swing' : air ? '' : 'cannon'; if (shots) for (let i = 0; i < Math.min(n, 4); i++) hear(shots, from.x, from.z, wait + i * gap);
       for (let i = 0; i < n; i++) { const side = n > 1 ? (i % 3 - 1) * 0.26 : 0, bx = to.x + spread(0.3), bz = to.z + spread(0.3); add(root, geo, mat, { a: air ? [bx - ux * 0.25, to.y + 1.4, bz - uz * 0.25] : [from.x + ux * 0.4 + uz * side, from.y + h, from.z + uz * 0.4 - ux * side], b: [bx, to.y, bz], wait: wait + i * gap, life, arc, hit, water, spin: geo === 'stone', trail: geo === 'rocket' }); }
     },
     move(root, dt) {

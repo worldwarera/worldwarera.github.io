@@ -35,11 +35,11 @@ input,select{font:inherit;color:var(--ink);background:rgba(8,12,10,.75);border:1
 #fixedName{font-size:24px;color:var(--gold)}#side{display:grid;gap:12px;align-content:start}#side .plate{padding:14px}#rules{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}#rules label{display:grid;grid-template-columns:76px 1fr;align-items:center;gap:8px;color:var(--dim)}#rules:disabled select,#rules:disabled input{opacity:1;border-color:transparent;appearance:none}#rules:disabled #reroll{display:none}.pair{display:flex;gap:6px}.pair button{flex:none}
 #invite{display:grid;gap:8px}#code{font-size:38px;letter-spacing:.1em}#go{text-align:center;font-family:"WWE","WWE Text","Malgun Gothic",sans-serif;font-weight:400;font-size:30px;padding:13px}
 #waiting{min-height:100%;display:grid;align-content:center;justify-items:start;gap:18px;padding:0 clamp(24px,5vw,84px);max-width:640px}#waiting h2{font-size:34px}
-#menu .back{justify-self:start}
+#menu .back{justify-self:start}.sound svg{width:22px;height:18px;vertical-align:-3px}#tabs .sound span{display:none}#home .sound{position:fixed;top:14px;right:calc(14px + env(safe-area-inset-right,0px));font-size:15px;padding:5px 11px}#home .sound svg{margin-right:7px}
 
 /* 게임 화면 */
 #hud{position:fixed;inset:0;pointer-events:none}#hud>*{pointer-events:auto}#hud>*{position:absolute}
-#top{top:0;left:0;right:0;border-width:0 0 1px;border-radius:0;display:flex;align-items:center;gap:20px;padding:6px 386px 6px 14px;height:54px;white-space:nowrap}
+#top{top:0;left:0;right:0;border-width:0 0 1px;border-radius:0;display:flex;align-items:center;gap:20px;padding:6px 432px 6px 14px;height:54px;white-space:nowrap}
 .who{display:flex;gap:9px;align-items:center;line-height:1.25}.who b,.who small{display:block}.who .flag{width:42px;height:28px}.era{line-height:1.2}.era b{font:400 17px/1.2 "WWE","WWE Text","Malgun Gothic",sans-serif;color:var(--gold)}.pips{display:flex;gap:3px;margin-top:3px}.pips i{width:15px;height:5px;background:rgba(0,0,0,.55);border-radius:1px}.pips i.on{background:var(--gold)}
 .stat{font-variant-numeric:tabular-nums}.stat b{font-size:16px}.stat small{margin-left:5px}.study{flex:0 1 230px;min-width:150px}.study span{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.study.call{animation:glow 1.6s infinite}
 #tabs{top:10px;right:12px;display:flex;gap:6px}#tabs button{padding:6px 10px}#tabs .on{border-color:var(--gold);color:var(--gold)}#tabs .alert{background:linear-gradient(#d65339,#93301d);animation:glow 1.6s infinite}
@@ -94,7 +94,7 @@ button{touch-action:manipulation}body{position:fixed;inset:0;height:auto;overscr
 }
 /* 가로로 든 휴대폰 */
 @media(max-height:500px) and (orientation:landscape){
-#top{padding-right:calc(384px + var(--r));height:44px}#tabs{top:4px;right:calc(8px + var(--r));gap:4px}.touch #tabs button{padding:7px 9px;font-size:14px}
+#top{padding-right:calc(426px + var(--r));height:44px}#tabs{top:4px;right:calc(8px + var(--r));gap:4px}.touch #tabs button{padding:7px 9px;font-size:14px}
 #tools{bottom:calc(88px + var(--b))}#panel,.learning #panel{top:50px;left:calc(8px + var(--l));right:calc(8px + var(--r));width:auto;transform:none;max-height:calc(100% - 56px);z-index:6}
 #city,.learning #city{left:auto;right:calc(8px + var(--r));top:50px;bottom:calc(6px + var(--b));width:290px;max-height:none;min-height:0}#bottom,.learning #bottom{max-width:calc(100vw - 290px);left:calc(8px + var(--l));transform:none;bottom:calc(6px + var(--b))}.citying #bottom,.citying #map{display:none}.nm{min-width:150px}.row{flex-wrap:wrap}
 #tutor{top:50px;left:calc(8px + var(--l));width:264px;max-height:calc(100% - 58px);overflow:auto}.learning #panel{left:calc(280px + var(--l))}.learning #bottom{left:calc(280px + var(--l));max-width:calc(100vw - 400px)}.wins{grid-template-columns:1fr 1fr}.help{font-size:14px;gap:18px}
@@ -117,7 +117,7 @@ button{touch-action:manipulation}body{position:fixed;inset:0;height:auto;overscr
 <canvas id="scene"></canvas><div id="shade"></div>
 <div id="hud" hidden>
   <div id="labels"></div><div id="top"></div>
-  <nav id="tabs"><button data-ui="panel:tech">기술</button><button data-ui="panel:pol">정치</button><button data-ui="panel:dip" id="dipBtn">외교</button><button data-ui="panel:rel">종교</button><button data-ui="panel:win">승리</button><button data-ui="panel:help" aria-label="도움말">?</button><button data-ui="menu">나가기</button></nav>
+  <nav id="tabs"><button data-ui="panel:tech">기술</button><button data-ui="panel:pol">정치</button><button data-ui="panel:dip" id="dipBtn">외교</button><button data-ui="panel:rel">종교</button><button data-ui="panel:win">승리</button><button data-ui="panel:help" aria-label="도움말">?</button><button data-ui="sound" class="sound"></button><button data-ui="menu">나가기</button></nav>
   <div id="ask" hidden></div><div id="tools"><button data-ui="army">군대</button><button data-ui="box" id="boxBtn">여럿</button><button data-ui="idle">쉬는 유닛</button><button data-ui="home">수도</button><button data-ui="drop" id="dropBtn" hidden>고르기 취소</button><button data-ui="full" id="fullBtn">전체 화면</button></div><div id="log" aria-live="polite"></div><div id="tutor" class="plate" hidden></div><div id="spot" hidden></div><div id="aim" hidden><i></i><span></span></div><div id="city" hidden></div><div id="bottom"></div><div id="map"><canvas id="mini"></canvas><div id="eye"></div></div>
   <div id="panel" hidden><header><h2 id="panelTitle"></h2><button data-ui="closePanel" aria-label="닫기">✕</button></header><div id="panelBody"></div></div>
   <div id="banner" hidden></div><div id="tip" class="plate" hidden></div><div id="box"></div>
@@ -128,7 +128,7 @@ button{touch-action:manipulation}body{position:fixed;inset:0;height:auto;overscr
     <button class="go" id="learn">튜토리얼</button><button class="go" id="solo">혼자 하기</button><button class="go" id="host">새 방 만들기</button>
     <form id="join" class="slot"><label for="joinCode">친구가 보낸 방 코드</label><input id="joinCode" maxlength="5" autocomplete="off" spellcheck="false" placeholder="5글자" style="text-transform:uppercase"><button>들어가기</button></form>
     <form id="fixed" class="slot"><label for="roomName">고정방: 이름이 같으면 언제나 같은 방에서 만납니다</label><input id="roomName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="우리끼리 정한 방 이름"><button>들어가기</button></form>
-    <small>버전 <span id="version"></span></small></div>
+    <button type="button" class="sound"></button><small>버전 <span id="version"></span></small></div>
   <form id="lobby" hidden><header><h2 id="lobbyTitle"></h2><b id="fixedName"></b><p id="count"></p></header><ul id="banners"></ul>
     <div id="side"><div class="plate" id="invite"><div id="codeBox"><small>방 코드</small><div id="code" class="big"></div></div><button type="button" id="copy">초대 주소 복사</button></div>
       <div class="plate"><fieldset id="rules"><label>맵 크기<select id="size"></select></label><label>맵 종류<select id="type"></select></label><label>국가 수<select id="players"></select></label><label>진행 속도<select id="speed"></select></label><label>맵 번호<span class="pair"><input id="seed" maxlength="16" autocomplete="off" spellcheck="false"><button type="button" id="reroll">바꾸기</button></span></label></fieldset></div>

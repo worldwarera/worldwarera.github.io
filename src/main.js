@@ -11,10 +11,11 @@ import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKe
 import { createTutorial, enterStep, goalsOf, nowOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
 import { esc, icon, topHtml, techHtml, politicsHtml, victoryHtml, helpHtml, cityHtml, unitsHtml, idleHtml, endHtml } from './ui.js';
+import { createSound, LEVELS } from './sound.js';
 import { diplomacyHtml, religionHtml, newDeal, counterDeal, extendDeal, editDeal } from './envoy.js';
 
-const $ = id => document.getElementById(id), view = createView($('scene'));
 const store = (k, v) => { try { if (v === undefined) return localStorage[k] ?? ''; localStorage[k] = v; } catch { /* 저장소를 못 쓰면 기억하지 않는다 */ } return ''; };
+const $ = id => document.getElementById(id), sound = createSound(LEVELS[store('wweSound')] ? +store('wweSound') : 2), view = createView($('scene'), sound);
 // mode: solo 혼자, host 방장(판정 담당), guest 참가자
 let mode = 'solo', room = null, fixed = '', G = null, me = 0, people = [], running = false, city = 0, hover = -1, mouse = null, last = performance.now(), simLast = last, acc = 0, sinceSync = 0, panel = '', armed = '', era = 0, fell = false, sel = [], epoch = 0;
 const keys = new Set(), picked = () => sel.map(id => G.units.find(u => u.id === id)).filter(u => u && u.owner === me);
@@ -31,6 +32,12 @@ function demoFrame(dt) {
   demoAt -= dt; const caps = demo.cities.filter(c => c.capital); if (demoAt <= 0) { demoAt = 16; demoCity = (demoCity + 1) % caps.length; const o = center(demo.map, caps[demoCity].tile); Object.assign(view.cam, { x: o.x - 1.5, z: o.z, tx: o.x - 1.5, tz: o.z, dist: 15, tdist: 11.5 }); $('shade').animate([{ opacity: 1 }, { opacity: 0 }], 1400); }
   view.cam.tyaw += dt * 0.055; view.cam.yaw = view.cam.tyaw; view.frame(dt, {});
 }
+
+// ---------- 소리 ----------
+for (const k of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(k, () => sound.unlock(), { capture: true, passive: true });
+function paintSound() { const n = sound.level, svg = `<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 7h4l6-5v16l-6-5H2z" fill="currentColor"/>${n ? `<path d="M15 7q2.4 3 0 6${n > 1 ? 'M18 4q5 6 0 12' : ''}" fill="none" stroke="currentColor" stroke-width="2"/>` : '<path d="M15 7l6 6m0-6l-6 6" stroke="#ff7a5c" stroke-width="2.4"/>'}</svg>`; for (const b of document.querySelectorAll('.sound')) { b.innerHTML = svg + `<span>소리 ${LEVELS[n]}</span>`; b.setAttribute('aria-label', '소리 ' + LEVELS[n]); b.title = '소리 ' + LEVELS[n]; } }
+function nextSound() { sound.set((sound.level + 2) % 3); store('wweSound', String(sound.level)); paintSound(); sound.play('click'); } // 크게, 작게, 끔 차례
+paintSound(); $('menu').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.classList.contains('sound')) nextSound(); else sound.play('click'); });
 
 // ---------- 메뉴 ----------
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
@@ -171,6 +178,7 @@ let bannerT; function banner(big, small) { $('banner').innerHTML = `<h1>${esc(bi
 
 // 내용이 자주 바뀌므로 누르는 순간(pointerdown)에 처리해야 클릭이 씹히지 않는다. 키보드로 누르면 detail이 0인 click이 온다
 let armT; function press(b) {
+  if (b.dataset.ui === 'sound') { nextSound(); return; } sound.play(b.dataset.do?.includes('"t":"research"') ? 'tech' : 'click');
   const d = b.dataset; if (d.arm && armed !== d.arm) { armed = d.arm; clearTimeout(armT); armT = setTimeout(() => { armed = ''; paintAt = 0; }, 3000); paintAt = 0; return; } armed = '';
   if (d.do) { const c = JSON.parse(d.do); if (c.t === 'missionary') { const at = G.cities.find(x => x.id === c.city)?.tile; monk = Math.max(0, ...G.units.map(u => u.id)); setPanel(''); city = 0; if (at !== undefined) look(at); } act(c); return; } const [a, v] = (d.ui ?? '').split(':');
   if (a === 'extend') { const x = G.deals.find(x => x.id === +v); if (x) { deal = extendDeal(x, me); $('panelBody').scrollTop = 0; } }
