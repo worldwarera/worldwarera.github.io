@@ -3,7 +3,7 @@ import { makeRng, hashSeed } from './rng.js';
 import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T } from './mapgen.js';
 import { makeNations, makeCityName } from './names.js';
 import { neighbors, within, distance } from './hex.js';
-import { UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, VOTE_ERA, VOTE_EVERY, SPEEDS } from './data.js';
+import { UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, VOTE_ERA, VOTE_EVERY, SPEEDS, LEVELS } from './data.js';
 import { diplomacyCommand, diplomacyTick, declare, tribute, subjectsOf, setFree } from './diplomacy.js';
 import { religionCommand, preach, missions, religionTick, tithe } from './religion.js';
 
@@ -12,13 +12,13 @@ export const CITY_GAP = 4, MIN_NATIONS = 8, MAX_NATIONS = 16, MAX_QUEUE = 6, RAT
 
 export function cleanOpts(o) {
   const pick = (t, k, d) => Object.hasOwn(t, k) ? k : d;
-  return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'isles'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)) };
+  return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'isles'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)), level: pick(LEVELS, o.level, 'normal'), ai: String(o.ai ?? '').replace(/[^0-3-]/g, '').slice(0, MAX_NATIONS) }; // ai: 국가마다 따로 정한 난이도(0~3), -는 기본값
 }
 export function createGame(opts) {
   const map = generateMap(opts), nations = makeNations(makeRng(hashSeed(opts.seed + '/nations')), opts.players), N = nations.length;
   const G = { opts, map, nations, tick: 0, nextId: 1, cities: [], units: [], owner: new Int8Array(map.w * map.h).fill(-1), cityRev: 0, rng: makeRng(hashSeed(opts.seed + '/play')), speed: SPEEDS[opts.speed ?? 'normal'][1],
     fog: nations.map(() => new Uint8Array(map.w * map.h)), known: nations.map(() => new Set()), knownRev: nations.map(() => 0), events: nations.map(() => []), fx: [], at: new Map(), over: null, vote: null, nextVote: 0, votes: 0, religions: [], relWin: null, offers: [], deals: [],
-    S: nations.map((_, i) => ({ alive: true, gold: 40, sci: 0, cul: 0, faith: 0, r: -1, feast: 0, research: null, techs: new Set(), era: 0, gov: 'tribe', pol: { eco: 'gather', mil: 'hunters', soc: 'elders' }, chaos: 0, project: 0, war: new Set(), trade: new Set(), ally: new Set(), lord: -1, tie: '', unrest: 0, ease: false, rise: 0, cause: {}, imp: {}, gpm: 0, trib: 0, tribSci: 0, since: {}, rel: Array.from({ length: N }, (_, j) => i === j ? 0 : 10), met: new Set(), inc: { gold: 0, sci: 0, cul: 0, faith: 0 }, fx: {}, vote: null })) };
+    S: nations.map((_, i) => ({ alive: true, gold: 40, sci: 0, cul: 0, faith: 0, r: -1, creed: -1, maj: -1, creedAt: -1e9, snub: {}, feast: 0, research: null, techs: new Set(), era: 0, gov: 'tribe', pol: { eco: 'gather', mil: 'hunters', soc: 'elders' }, chaos: 0, project: 0, war: new Set(), trade: new Set(), ally: new Set(), lord: -1, tie: '', unrest: 0, ease: false, rise: 0, cause: {}, imp: {}, gpm: 0, trib: 0, tribSci: 0, since: {}, rel: Array.from({ length: N }, (_, j) => i === j ? 0 : 10), met: new Set(), inc: { gold: 0, sci: 0, cul: 0, faith: 0 }, fx: {}, vote: null })) };
   nations.forEach((nation, i) => {
     remod(G, i); const tile = map.starts[i]; addCity(G, i, tile, nation.capital, true);
     const free = neighbors(map, tile).filter(t => !isWater(map, t) && map.relief[t] !== 2);
@@ -118,6 +118,8 @@ function economy(G, p) { // 1초에 한 번
     s.rel[o] += Math.sign(goal - s.rel[o]) * Math.min(0.12, Math.abs(goal - s.rel[o]));
   }
 }
+export const routeIncome = (G, a, b) => (2 + Math.min(G.S[a].era, G.S[b].era) * 1.6) * RATE * G.speed * 60; // 교역로 하나가 1분에 버는 금. 과학은 그 절반
+export const popOf = (G, p) => G.guest && G.S[p].popn !== undefined ? G.S[p].popn : G.cities.reduce((a, c) => a + (c.owner === p ? c.pop : 0), 0); // 참가자는 못 본 도시를 모르므로 방장이 준 값을 쓴다
 export const tradeSlots = (G, p) => 1 + Math.ceil(G.S[p].era / 2); // 시대가 오르면 교역 상대를 늘릴 수 있다
 export const cityMax = c => 260 + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0) * 4, 0);
 export const cityStr = (G, c) => (13 + G.S[c.owner].era * 11 + c.pop * 0.9 + (c.capital ? 8 : 0) + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0), 0)) * fx(G, c.owner, 'wall');
@@ -206,7 +208,7 @@ export function command(G, p, cmd) {
     case 'offer': case 'answer': case 'quitdeal': case 'trade': case 'peace': case 'war': case 'breakally': case 'release': case 'colonize': case 'ease': case 'independ': case 'restore': return diplomacyCommand(G, p, cmd, other);
     case 'vote': { if (!G.vote) return '투표 중이 아닙니다'; if (!Number.isInteger(cmd.to) || !G.S[cmd.to]?.alive) return '투표할 수 없습니다'; s.vote = cmd.to; return ''; }
     case 'upgrade': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; const why = upgradeProblem(G, u); if (why) return why; s.gold -= upgradeCost(u); u.kind = UNITS[u.kind].up; return ''; }
-    case 'religion': case 'reform': case 'missionary': case 'feast': return religionCommand(G, p, cmd);
+    case 'religion': case 'creed': case 'reform': case 'missionary': case 'feast': return religionCommand(G, p, cmd);
     case 'disband': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; kill(G, u); return ''; }
   }
   return '잘못된 명령입니다';

@@ -116,12 +116,29 @@ export const BELIEFS = {
   harvest: { name: '풍요', fx: { food: 0.12 } }, diligence: { name: '근면', fx: { prod: 0.1 } }, pilgrim: { name: '순례', fx: { gold: 0.15 } }, wisdom: { name: '깨달음', fx: { sci: 0.12 } }, sacredart: { name: '성스러운 예술', fx: { cul: 0.18 } },
   charity: { name: '자선', fx: { growth: 0.25 } }, holywar: { name: '성전', fx: { atk: 0.08, army: 0.08 } }, guardian: { name: '수호', fx: { wall: 0.2, heal: 0.5 } }, zeal: { name: '열정', fx: { spread: 0.35, faith: 0.15 } }, harmony: { name: '화합', fx: { rel: 0.3, faith: 0.1 } },
 };
+// AI 난이도: 자원과 규칙은 모두 같고, 마음을 정하는 데 걸리는 시간만 다르다
+// think: 몇 틱마다 생각하는지, tech/build/faith: 고를 것이 생긴 뒤 망설이는 시간(초), slow: 정치, 외교, 구매를 살피는 간격의 배수
+export const LEVELS = { easy: { name: '쉬움', think: 90, tech: 30, build: 20, faith: 90, slow: 2.2 }, normal: { name: '보통', think: 45, tech: 10, build: 7, faith: 40, slow: 1.4 }, hard: { name: '어려움', think: 30, tech: 3, build: 2, faith: 15, slow: 1 }, expert: { name: '매우 어려움', think: 20, tech: 0, build: 0, faith: 0, slow: 0.7 } }, LEVEL_KEYS = Object.keys(LEVELS);
+export const levelOf = (opts, p) => LEVEL_KEYS[opts?.ai?.[p]] ?? (Object.hasOwn(LEVELS, opts?.level ?? '') ? opts.level : 'normal');
 export const FOUND_FAITH = 45, FAITH_SHARE = 0.65, FAITH_HOLD = 90; // 종교 승리: 살아 있는 국가의 65%가 90초 동안 믿는다
 
 export const WIN = { conquest: '정복 승리', science: '과학 승리', culture: '문화 승리', diplomacy: '외교 승리', religion: '종교 승리' };
 export const CULTURE_GOAL = 80000, VOTE_ERA = 6, VOTE_EVERY = 240, SPEEDS = { fast: ['빠름', 1.5], normal: ['보통', 1], slow: ['느림', 0.7] };
 // 기술 하나가 열어 주는 것들의 이름
-export function unlocks(id) {
-  const out = []; for (const t of [UNITS, BUILDINGS, GOVS, POLICIES]) for (const k in t) if (t[k].tech === id) out.push(t[k].name);
-  if (id === 'sailing') out.push('얕은 바다 건너기'); if (id === 'ritual') out.push('종교 창시'); if (id === 'theology') out.push('종교 개혁'); if (id === 'navigation') out.push('먼바다 건너기'); return out;
+
+// 기술 화면에 쓰는 설명: 이 기술로 무엇이 열리고 그것이 무엇을 하는지. pic은 유닛 그림
+const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, SPECIAL = {
+  writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 과학, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금, 과학, 신앙을 주고받습니다']],
+  kingship: [['동맹', '함께 보고 함께 지킵니다. 세 나라까지'], ['항복과 보호국', '전쟁을 끝내며 상대를 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
+  ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다'], ['신앙 거래', '협상에서 주고받을 수 있습니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
+  sailing: [['얕은 바다 건너기', '유닛이 배를 타고 가까운 바다를 건넙니다']], navigation: [['먼바다 건너기', '유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 식민지로 삼습니다']],
+};
+function role(u) { // 유닛이 무엇을 잘하는지 한마디로
+  if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; const w = u.dom === 'sea' ? '바다에서 싸우는 배' : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
+  return `${w}. 전투력 ${u.str}${u.range ? `, 사거리 ${u.range}칸` : ''}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
+}
+export function unlockList(id) {
+  const out = [], add = (kind, name, text, pic) => out.push({ kind, name, text, pic }), from = t => Object.entries(t).filter(([, v]) => v.tech === id);
+  for (const [k, u] of from(UNITS)) add('유닛', u.name, role(u), k); for (const [, b] of from(BUILDINGS)) add('건물', b.name, `도시에 짓습니다. ${b.text}`); for (const [name, text] of SPECIAL[id] ?? []) add('새 기능', name, text);
+  for (const [, g] of from(GOVS)) add('정치 제도', g.name, fxText(g.fx)); for (const [, p] of from(POLICIES)) add(`${POLICY_KINDS[p.kind]} 정책`, p.name, fxText(p.fx)); return out;
 }

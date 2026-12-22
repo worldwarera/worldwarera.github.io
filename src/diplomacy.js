@@ -1,9 +1,9 @@
 // 외교: 협상(주고받을 것을 정한 제안), 협박, 동맹, 보호국과 식민지, 독립. 규칙 계산은 방장 쪽에서만 돈다.
 import { RESOURCES } from './mapgen.js';
 import { TECH, ERAS, UNITS } from './data.js';
-import { SEC, RATE, citiesOf, has, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
+import { SEC, RATE, citiesOf, has, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
 
-export const OFFER_TIME = 60, MAX_ALLIES = 3, REVOLT = { protect: 30, colony: 50 }, TRIBUTE = { protect: 0.15, colony: 0.4 };
+export const OFFER_TIME = 60, ALLY_BLOC = 3, REVOLT = { protect: 30, colony: 50 }, TRIBUTE = { protect: 0.15, colony: 0.4 };
 // 거래 기간(초): 0은 그 자리에서 끝, -1은 한쪽이 끊을 때까지. 주기(초)마다 정한 양을 주고받는다
 export const TERMS = { 0: '한 번에', 120: '단기 2분', 300: '중기 5분', 600: '장기 10분', '-1': '끊을 때까지' }, PERS = { 30: '30초마다', 60: '1분마다', 120: '2분마다' };
 export const lasts = t => t === 0 ? '' : t < 0 ? '끊을 때까지' : `${t / 60}분 동안`;
@@ -29,6 +29,27 @@ export function refresh(G) { // 진행 중인 계약을 국가별로 더한다
   for (const s of G.S) { s.imp = {}; s.gpm = 0; }
   for (const d of G.deals) for (const [x, y, side] of [[d.a, d.b, d.give], [d.b, d.a, d.want]]) { for (const k in side.res) { G.S[x].imp[k] = (G.S[x].imp[k] ?? 0) - side.res[k]; G.S[y].imp[k] = (G.S[y].imp[k] ?? 0) + side.res[k]; } const flow = side.pg * 60 / d.per; G.S[x].gpm -= flow; G.S[y].gpm += flow; } // gpm: 1분에 오가는 금(화면에 보이는 값)
 }
+
+// 동맹으로 이어진 국가들 (자기 포함). 동맹의 동맹도 함께 센다
+export function allyBloc(G, p) { const out = new Set([p]); for (const x of out) for (const y of G.S[x].ally) out.add(y); return out; }
+
+// ---------- 제안의 내용을 글로 ----------
+const PAID = { pg: 'gold', ps: 'sci', pf: 'faith' }, fmt = v => Math.round(v).toLocaleString('ko-KR');
+export function sideText(G, s, x, run = false) { // run: 이미 진행 중이면 기간을 다시 적지 않는다
+  const out = Object.keys(NAME).filter(k => s[k]).map(k => `${NAME[k]} ${fmt(s[k])}`); for (const q in PAID) if (s[q]) out.push(`${PERS[x.per]} ${NAME[PAID[q]]} ${fmt(s[q])}${run ? '' : x.term > 0 ? ` (${x.term / x.per}번, 모두 ${fmt(s[q] * x.term / x.per)})` : ' (끊을 때까지)'}`);
+  for (const k in s.res) out.push(`${resInfo(k).icon} ${resInfo(k).name} ${s.res[k]}개${run ? '' : ` (${lasts(x.term)})`}`);
+  if (s.map) out.push('지도'); if (s.war !== null) out.push(`${G.nations[s.war].name} 상대로 함께 전쟁`); if (s.city !== null) out.push(`도시 ${G.cities.find(c => c.id === s.city)?.name ?? ''}${G.cities.find(c => c.id === s.city)?.pop ? ` (인구 ${G.cities.find(c => c.id === s.city).pop})` : ''}`); return out;
+}
+export const pactText = (G, x, me) => x.pact.map(k => { const mine = x.from === me, o = mine ? x.to : x.from; return k === 'route' ? `교역로 열기 (두 나라 모두 1분마다 금 +${fmt(routeIncome(G, me, o))}, 과학 +${fmt(routeIncome(G, me, o) / 2)})` : k === 'ally' ? '동맹 (시야를 함께 보고, 공격받으면 함께 싸움)' : k === 'peace' ? '평화 (전쟁을 끝냄)' : k === 'free' ? '독립 인정' : k === 'colony' ? mine ? '상대가 우리 식민지가 됨' : '우리가 상대의 식민지가 됨 (번 금의 40%를 바침)' : (k === 'submit') === mine ? '우리가 상대의 보호국이 됨 (번 금의 15%를 바치고 보호받음)' : '상대가 우리 보호국이 됨'; });
+// 평화와 항복의 조건을 하나씩 풀어 쓴다. me가 보는 말로 적는다
+export function peaceTerms(G, x, me) {
+  const o = x.from === me ? x.to : x.from, name = G.nations[o].name, P = k => x.pact.includes(k), out = [], sub = P('colony') ? (x.from === me ? o : me) : P('protect') ? (x.from === me ? o : me) : P('submit') ? (x.from === me ? me : o) : -1, tie = P('colony') ? 'colony' : 'protect', pct = Math.round(TRIBUTE[tie] * 100);
+  if (P('peace')) out.push('전쟁이 바로 끝나고, 90초 동안 서로 전쟁을 선포할 수 없습니다'); if (sub < 0) return out;
+  const mine = sub === me, who = mine ? '우리가' : `${name} 쪽이`, inc = !G.guest || mine ? Math.max(0, G.S[sub].inc.gold) * 60 * TRIBUTE[tie] : 0;
+  out.push(`${mine ? `우리가 ${name}의 ${TIE[tie]}` : `${name}: 우리 ${TIE[tie]}`}${tie === 'colony' ? '가' : '이'} 됩니다`, `${who} 버는 금의 ${pct}%${tie === 'colony' ? `와 과학의 ${Math.round(pct * 0.6)}%` : ''}를 ${mine ? '바칩니다' : '우리에게 바칩니다'}${inc >= 1 ? ` (지금 기준 1분마다 금 약 ${fmt(inc)})` : ''}`, `${who} 스스로 전쟁을 선포할 수 없고, 맺고 있던 동맹은 깨집니다`);
+  out.push(tie === 'colony' ? `${mine ? '우리 자원을 상대도 쓰고, 상대의' : '상대의 자원을 우리도 쓰고, 우리'} 전쟁에 함께 들어갑니다` : `${mine ? '우리가 공격받으면 상대가 함께 싸워 주고, 상대가 전쟁을 선포하면 우리도 함께 들어갑니다' : '상대가 공격받으면 우리가 함께 싸우고, 우리가 전쟁을 선포하면 상대도 함께 들어갑니다'}`, `도시와 유닛은 그대로 ${mine ? '우리 것입니다' : '상대의 것입니다'}`, `독립심이 ${REVOLT[tie]}을 넘으면 독립 전쟁을 일으킬 수 있습니다`); return out;
+}
+export const brief = (G, x, me) => { const g = sideText(G, x.from === me ? x.want : x.give, x), w = sideText(G, x.from === me ? x.give : x.want, x); return [...pactText(G, x, me), g.length ? `받는 것 ${g.join(', ')}` : '', w.length ? `주는 것 ${w.join(', ')}` : ''].filter(Boolean).join(' / '); };
 
 // ---------- 제안 ----------
 const int = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
@@ -64,7 +85,7 @@ export function offerProblem(G, from, to, d, who = from) {
   if (war && !P('peace')) return '전쟁 중에는 평화를 함께 제안해야 합니다'; if (P('peace') && !war) return '전쟁 중이 아닙니다';
   if (P('peace') && (a.lord >= 0 && b.lord !== from && a.lord !== to || b.lord >= 0 && b.lord !== from)) return '종주국끼리 평화를 맺어야 합니다';
   if (P('route')) { if (a.trade.has(to)) return '이미 교역로가 있습니다'; if (a.trade.size >= tradeSlots(G, from)) return `${from === who ? '우리' : '상대'}의 교역로 자리가 없습니다`; if (b.trade.size >= tradeSlots(G, to)) return `${to === who ? '우리' : '상대'}의 교역로 자리가 없습니다`; }
-  if (P('ally')) { if (a.ally.has(to)) return '이미 동맹입니다'; if (a.lord >= 0 || b.lord >= 0) return '종주국이 있으면 동맹을 맺을 수 없습니다'; if (Math.max(a.ally.size, b.ally.size) >= MAX_ALLIES) return `동맹은 ${MAX_ALLIES}개국까지입니다`; }
+  if (P('ally')) { if (a.ally.has(to)) return '이미 동맹입니다'; if (a.lord >= 0 || b.lord >= 0) return '종주국이 있으면 동맹을 맺을 수 없습니다'; if (new Set([...allyBloc(G, from), ...allyBloc(G, to)]).size > ALLY_BLOC) return `한 동맹에는 ${ALLY_BLOC}개국까지만 들어갈 수 있습니다`; }
   const ties = ['protect', 'submit', 'colony', 'free'].filter(P); if (ties.length > 1 || (ties.length && P('ally'))) return '함께 맺을 수 없는 약속입니다';
   if (P('protect') || P('colony')) { if (a.lord >= 0) return '종주국이 있는 국가는 다른 국가를 거느릴 수 없습니다'; if (b.lord >= 0 && b.lord !== from) return '이미 다른 국가에 속해 있습니다'; if (P('protect') && b.lord === from) return '이미 우리에게 속해 있습니다'; if (P('colony') && b.tie === 'colony') return '이미 식민지입니다'; }
   if (P('submit')) { if (a.lord >= 0) return '이미 종주국이 있습니다'; if (b.lord >= 0) return '상대에게 종주국이 있습니다'; }
@@ -75,17 +96,19 @@ export function sendOffer(G, p, o, raw, turn = 0) {
   const d = cleanDeal(raw), why = gateProblem(G, p, d) || offerProblem(G, p, o, d); if (why) return why;
   if (d.threat && (G.S[p].scared?.[o] ?? 0) > G.tick) return `${Math.ceil((G.S[p].scared[o] - G.tick) / SEC)}초 뒤에 다시 협박할 수 있습니다`; if (d.threat) (G.S[p].scared ??= {})[o] = G.tick + 180 * SEC;
   G.offers = G.offers.filter(x => !(x.from === p && x.to === o || x.id === raw.re)); G.offers.push({ id: G.nextId++, from: p, to: o, ...d, turn, at: G.tick, end: G.tick + OFFER_TIME * SEC });
-  say(G, o, `${G.nations[p].name}: ${turn ? '역제안' : d.threat ? '협박' : '협상 제안'} (외교 화면)`); return '';
+  say(G, o, `${G.nations[p].name}의 ${turn ? '역제안' : d.threat ? '협박' : '제안'}: ${brief(G, G.offers.at(-1), o)}`); return '';
 }
 export function answer(G, p, id, yes) {
   const x = G.offers.find(x => x.id === id && x.to === p); if (!x) return '이미 끝난 제안입니다';
   if (!yes) { refuse(G, x); return ''; } const why = offerProblem(G, x.from, p, x, p); if (why) return why; G.offers = G.offers.filter(o => o !== x); seal(G, x); return '';
 }
 function refuse(G, x, late = false) {
+  const n = G.S[x.from].snub; n[x.to] = Math.min(5, (n[x.to] ?? 0) + 1); // 거절당할수록 AI는 더 뜸하게 제안한다
   G.offers = G.offers.filter(o => o !== x); say(G, x.from, `${G.nations[x.to].name}: ${x.threat ? '협박을 무시했습니다' : late ? '제안에 답이 없었습니다' : '제안을 거절했습니다'}`);
   if (x.threat) { G.S[x.from].cause[x.to] = G.tick + 180 * SEC; G.S[x.to].rel[x.from] = Math.max(-100, G.S[x.to].rel[x.from] - 20); say(G, x.from, `3분 동안 ${G.nations[x.to].name}에 전쟁을 걸어도 다른 국가들이 비난하지 않습니다`); }
 }
 function seal(G, x) { // 합의한 것을 모두 실행한다
+  G.S[x.from].snub[x.to] = 0;
   const { from: a, to: b, give, want, pact } = x, A = G.S[a], B = G.S[b], e = Math.min(A.era, B.era) + 1;
   if (pact.includes('peace')) makePeace(G, a, b);
   for (const [p, o, s] of [[a, b, give], [b, a, want]]) {

@@ -1,6 +1,6 @@
 // 화면 글자와 단추를 만드는 함수들. 상태를 읽어 HTML 글만 돌려준다.
 // data-do = 게임 명령(JSON), data-ui = 화면 동작, data-arm = 두 번 눌러야 실행
-import { ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, VOTE_ERA, FAITH_HOLD, fxText, unlocks } from './data.js';
+import { ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, VOTE_ERA, FAITH_HOLD, fxText, unlockList } from './data.js';
 import { citiesOf, techProblem, techCost, eraProgress, polProblem, itemOf, itemCost, itemRate, buildProblem, buyCost, popCap, foodNeed, cityMax, cityStr, foundProblem, upgradeProblem, upgradeCost, tradeSlots, upkeep, power, score, atWar, has, hasResource, RATE, SEC, MAX_QUEUE } from './sim.js';
 import { cityFaith } from './envoy.js';
 import { canRestore } from './diplomacy.js';
@@ -24,16 +24,16 @@ const pic = (kind, nation) => { const u = portrait(kind, nation); return u ? `<i
 
 export function topHtml(G, me) {
   const s = G.S[me], n = G.nations[me], stat = (k, v, inc) => `<span class="stat" title="${NAME[k]}">${icon(k)}<b>${v}</b><small>${sign(inc * 60)}/분</small></span>`, done = eraProgress(G, me), t = s.research && TECH[s.research];
-  return `<div class="who">${flagSvg(n)}<div><b>${n.full}</b><small>${GOVS[s.gov].name}${s.chaos ? `, 혼란 ${s.chaos}초` : ''}</small></div></div>
+  return `<button class="who" data-ui="panel:mine" title="우리나라 정보와 자원">${flagSvg(n)}<div><b>${n.full}</b><small>${GOVS[s.gov].name}${s.chaos ? `, 혼란 ${s.chaos}초` : ''}</small></div></button>
   <div class="era"><b>${ERAS[s.era]} 시대</b><span class="pips" title="다음 시대까지 기술 ${ERA_NEED}개">${s.era < 7 ? Array.from({ length: ERA_NEED }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('') : ''}</span></div>
   ${stat('gold', n0(Math.floor(s.gold)), s.inc.gold)}${stat('sci', t ? '' : n0(Math.floor(s.sci)), s.inc.sci)}${stat('cul', n0(Math.floor(s.cul)), s.inc.cul)}${has(G, me, 'ritual') ? stat('faith', n0(Math.floor(s.faith)), s.inc.faith) : ''}
   <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : '기술 고르기'}</button>`;
 }
 export function techHtml(G, me) {
   const s = G.S[me];
-  return `<p class="lead">지금 시대의 기술 5개 중 ${ERA_NEED}개를 연구하면 다음 시대가 열립니다.</p><div class="tree">` + ERAS.map((era, e) => `<section class="${e === s.era ? 'here' : e > s.era ? 'far' : ''}"><h3>${era}</h3>` + TECHS.filter(t => t.era === e).map(t => {
-    const done = s.techs.has(t.id), now = s.research === t.id, why = done || now ? '' : techProblem(G, me, t.id), left = (techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci), out = unlocks(t.id);
-    return `<button class="tech ${done ? 'done' : now ? 'now' : why ? 'lock' : 'open'}" ${why || done ? 'disabled' : cmd({ t: 'research', tech: t.id })}><b>${t.name}</b><small>${done ? '연구 완료' : e > s.era ? n0(techCost(G, me, t.id)) + ' 과학' : why || clock(left)}</small><em>${out.join(', ')}</em>${now ? bar(s.sci / techCost(G, me, t.id), 'sci') : ''}</button>`;
+  return `<p class="lead">지금 시대의 기술 5개 중 ${ERA_NEED}개를 연구하면 다음 시대가 열립니다. 기술마다 아래에 새로 쓸 수 있게 되는 것이 적혀 있습니다.</p><div class="tree">` + ERAS.map((era, e) => `<section class="${e === s.era ? 'here' : e > s.era ? 'far' : ''}"><h3>${era}</h3>` + TECHS.filter(t => t.era === e).map(t => {
+    const done = s.techs.has(t.id), now = s.research === t.id, why = done || now ? '' : techProblem(G, me, t.id), left = (techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci), next = TECHS.filter(x => x.req.includes(t.id)).map(x => x.name);
+    return `<button class="tech ${done ? 'done' : now ? 'now' : why ? 'lock' : 'open'}" ${why || done ? 'disabled' : cmd({ t: 'research', tech: t.id })}><b>${t.name}</b><small>${done ? '연구 완료' : e > s.era ? n0(techCost(G, me, t.id)) + ' 과학' : why || clock(left)}</small>${unlockList(t.id).map(u => `<span class="un">${u.pic ? pic(u.pic, G.nations[me]) : ''}<span><i>${u.kind}</i> <b>${u.name}</b><em>${u.text}</em></span></span>`).join('')}${next.length ? `<small class="nx">다음 기술: ${next.join(', ')}</small>` : ''}${now ? bar(s.sci / techCost(G, me, t.id), 'sci') : ''}</button>`;
   }).join('') + '</section>').join('') + '</div>';
 }
 export function politicsHtml(G, me) {
@@ -49,7 +49,7 @@ export function victoryHtml(G, me) {
   <section><h3>${WIN.conquest}</h3><p>수도 ${need}곳을 차지하거나(식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
   <section><h3>${WIN.science}</h3><p>현대 기술을 모두 연구한 뒤 도시에서 인공위성, 달 착륙, 우주 이민선을 차례로 완성합니다.</p>${list(i => G.S[i].project, 3, v => `${v}/3단계`)}</section>
   <section><h3>${WIN.culture}</h3><p>문화 ${n0(CULTURE_GOAL)}을 모으고 다른 모든 국가보다 15% 앞섭니다.</p>${list(i => G.S[i].cul, CULTURE_GOAL, n0)}</section>
-  <section><h3>${WIN.religion}</h3><p>우리가 만든 종교를 ${winNeed(G)}개국이 ${FAITH_HOLD}초 동안 믿게 합니다. 도시 절반 넘게 믿어야 그 국가의 종교가 됩니다.</p>${G.relWin ? `<p><b>${G.religions[G.relWin.r].name}: ${clock((G.relWin.end - G.tick) / SEC)} 뒤 승리</b></p>` : ''}${G.religions.slice().sort((a, b) => b.n - a.n || b.c - a.c).filter((r, i) => i < 3 || r.p === me).map(r => `<div class="rank ${r.p === me ? 'me' : ''}"><span class="sm">${r.icon}</span><span>${r.name}</span><small>${r.n}/${winNeed(G)}개국</small>${bar(r.n / winNeed(G))}</div>`).join('') || '<p>아직 만들어진 종교가 없습니다.</p>'}</section>
+  <section><h3>${WIN.religion}</h3><p>우리가 만든 종교를 ${winNeed(G)}개국이 ${FAITH_HOLD}초 동안 믿게 합니다. 도시 절반 넘게 믿는 국가만 셉니다.</p>${G.relWin ? `<p><b>${G.religions[G.relWin.r].name}: ${clock((G.relWin.end - G.tick) / SEC)} 뒤 승리</b></p>` : ''}${G.religions.slice().sort((a, b) => b.n - a.n || b.c - a.c).filter((r, i) => i < 3 || r.p === me).map(r => `<div class="rank ${r.p === me ? 'me' : ''}"><span class="sm">${r.icon}</span><span>${r.name}</span><small>${r.n}/${winNeed(G)}개국</small>${bar(r.n / winNeed(G))}</div>`).join('') || '<p>아직 만들어진 종교가 없습니다.</p>'}</section>
   <section><h3>${WIN.diplomacy}</h3><p>국제 회의에서 두 번 연속으로 과반의 표를 얻습니다. ${G.nextVote ? '' : `여러 국가가 ${ERAS[VOTE_ERA]} 시대에 들어서면 열립니다.`}</p>${G.vote ? `<p><b>지금 투표 중입니다.</b> 외교 화면에서 투표하세요.</p>` : G.nextVote ? `<p>다음 투표까지 ${clock((G.nextVote - G.tick) / SEC)}</p>` : ''}${G.leader !== null && G.leader !== undefined ? `<p>지난 투표의 지도국: <b>${N[G.leader].name}</b></p>` : ''}</section></div>`;
 }
 export const helpHtml = touch => `<div class="help"><section><h3>처음에 할 일</h3><ol><li>위쪽 가운데에서 연구할 기술을 고릅니다.</li><li>수도를 눌러 전사와 개척자를 만듭니다.</li><li>정찰병으로 땅과 다른 국가를 찾습니다.</li><li>개척자를 좋은 땅으로 보내 도시를 세웁니다.</li></ol></section>

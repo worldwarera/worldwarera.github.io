@@ -1,8 +1,8 @@
 // 방장 → 참가자 상태 전달. 그 국가가 알 수 있는 것만 보낸다.
-import { updateFog, remod, recalc, moveCost, canEnter, score, itemRate, itemCost, SEC } from './sim.js';
+import { popOf, updateFog, remod, recalc, moveCost, canEnter, score, itemRate, itemCost, SEC } from './sim.js';
 import { spareAll, army } from './diplomacy.js';
 import { UNITS, KINDS } from './data.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'vote', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'rise', 'cause', 'imp', 'gpm'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'vote', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
@@ -15,7 +15,7 @@ export function snapshotFor(G, p, sent, full = true) {
     s.q = G.cities.filter(c => c.owner === p).map(c => [c.id, c.queue, r1(c.progress), r1(c.food)]);
     s.m = { gold: r1(S.gold), sci: r1(S.sci), cul: r1(S.cul), faith: r1(S.faith), inc: S.inc, pol: S.pol, techs: [...S.techs], ally: [...S.ally], trade: [...S.trade], since: S.since };
     for (const k of STATES) s.m[k] = S[k];
-    s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), +o.ease, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith)] : [+o.alive]);
+    s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), +o.ease, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith), o.rel.map(Math.round), popOf(G, i)] : [+o.alive]);
     s.v = [G.vote, G.nextVote, G.leader ?? null, G.relWin]; s.d = [G.offers.filter(o => o.from === p || o.to === p), G.deals.filter(d => d.a === p || d.b === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
   }
   return s;
@@ -28,7 +28,7 @@ export function applySnapshot(G, me, s) {
     return u;
   });
   if (s.m) { const { techs, ally, trade, ...rest } = s.m; Object.assign(S, rest, { techs: new Set(techs), ally: new Set(ally), trade: new Set(trade) }); remod(G, me); }
-  if (s.n) s.n.forEach((n, i) => { const o = G.S[i]; o.alive = !!n[0]; if (n.length < 2) return; if (i !== me) { S.met.add(i); o.met.add(me); } [, o.era, o.gov, o.score] = n; o.rel[me] = n[4]; o.cul = n[5]; o.project = n[6]; o.war = new Set(n[7]); if (i !== me) { [o.r, o.lord, o.tie, o.unrest, o.ease] = n.slice(8); o.ally = new Set(n[13]); o.trade = new Set(n[14]); [o.gold, o.pow, o.spare, o.sci, o.faith] = n.slice(15); } });
+  if (s.n) s.n.forEach((n, i) => { const o = G.S[i]; o.alive = !!n[0]; if (n.length < 2) return; if (i !== me) { S.met.add(i); o.met.add(me); } [, o.era, o.gov, o.score] = n; o.rel[me] = n[4]; o.cul = n[5]; o.project = n[6]; o.war = new Set(n[7]); if (i !== me) { [o.r, o.lord, o.tie, o.unrest, o.ease] = n.slice(8); o.ally = new Set(n[13]); o.trade = new Set(n[14]); [o.gold, o.pow, o.spare, o.sci, o.faith, o.rel, o.popn] = n.slice(15); } });
   if (s.c) {
     const q = new Map(G.cities.map(c => [c.id, c])); G.cities = s.c.map(([id, owner, home, tile, name, capital, territory, pop, b, r]) => ({ queue: [], progress: 0, food: 0, hp: 260, last: 0, f: [], ...q.get(id), id, owner, home, tile, name, capital: !!capital, territory, pop, b, r }));
     G.owner.fill(-1); for (const c of G.cities) for (const t of c.territory) G.owner[t] = c.owner; G.known[me] = new Set(G.cities.map(c => c.id)); G.cityRev++; G.cityAt = new Map(G.cities.map(c => [c.tile, c]));

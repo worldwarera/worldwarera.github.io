@@ -1,8 +1,8 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
 import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, buyCost, coastal, hasResource, has, popCap, tradeSlots, SEC } from './sim.js';
-import { judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
-import { religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
-import { UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, unlocks } from './data.js';
+import { allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
+import { guarded, openTo, religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
+import { UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
 import { tileYield, RESOURCES, isWater } from './mapgen.js';
 import { neighbors, within, distance } from './hex.js';
 
@@ -13,18 +13,18 @@ const STYLES = [
   { name: 'trade', atk: 0.8, army: 0.7, prod: 1.2, gold: 2.4, sci: 1.4, cul: 1, food: 1.2, rel: 1.6, aggr: 0.25, faith: 0.6, spread: 0.2 },
   { name: 'faith', atk: 1, army: 0.8, prod: 1.2, gold: 1, sci: 1.2, cul: 1.4, food: 1.3, rel: 0.9, aggr: 0.3, faith: 3, spread: 2.5 },
 ];
-const EVERY = 30;
 export function runAI(G, isAI) {
-  G.mind ??= G.nations.map(() => ({ style: STYLES[G.rng.int(STYLES.length)], next: {} }));
-  for (let p = 0; p < G.nations.length; p++) if ((G.tick + p * 2) % EVERY === 0 && G.S[p].alive && !G.over && isAI(p)) think(G, p, G.mind[p]);
+  G.mind ??= G.nations.map(() => ({ style: STYLES[G.rng.int(STYLES.length)], next: {}, since: {}, lv: LEVELS.hard })); // 난이도는 결정하는 속도만 바꾼다
+  for (let p = 0; p < G.nations.length; p++) { const m = G.mind[p]; m.lv = LEVELS[levelOf(G.opts, p)]; if ((G.tick + p * 2) % m.lv.think === 0 && G.S[p].alive && !G.over && isAI(p)) think(G, p, m); }
 }
-const every = (G, m, key, sec) => { if ((m.next[key] ?? 0) > G.tick) return false; m.next[key] = G.tick + sec * SEC * G.rng.range(0.85, 1.15); return true; };
+const every = (G, m, key, sec) => { if ((m.next[key] ?? 0) > G.tick) return false; m.next[key] = G.tick + sec * m.lv.slow * SEC * G.rng.range(0.85, 1.15); return true; };
+const ripe = (G, m, key, on, sec) => { if (!on) { delete m.since[key]; return false; } m.since[key] ??= G.tick; return G.tick - m.since[key] >= sec * SEC; }; // 고를 것이 생기고 나서 그만큼 망설였는지
 const worth = (st, fx) => { let v = 0; for (const k in fx) v += fx[k] * ({ upkeep: -st.gold * 0.4, settler: -0.4, build: st.prod * 0.5, army: st.army * 0.6, wall: 0.4, heal: 0.2, growth: st.food * 0.6 }[k] ?? st[k] ?? 0.5); return v; };
 
 function think(G, p, m) {
   const { map, rng } = G, s = G.S[p], st = m.style, fog = G.fog[p], units = G.units.filter(u => u.owner === p), cities = citiesOf(G, p), do_ = c => command(G, p, c) === '';
   if (!cities.length) return;
-  if (!s.research) {
+  if (ripe(G, m, 'tech', !s.research, m.lv.tech)) {
     const list = TECHS.filter(t => !techProblem(G, p, t.id)); // 지난 시대에 남긴 기술보다 지금 시대를 먼저
     if (list.length) { const val = t => { let v = t.era * 2 + rng.next(); for (const k in BUILDINGS) if (BUILDINGS[k].tech === t.id) { const b = BUILDINGS[k]; v += ((b.prod ?? 0) * st.prod + (b.gold ?? 0) * st.gold + (b.sci ?? 0) * st.sci * 1.5 + (b.cul ?? 0) * st.cul * 0.6 + (b.faith ?? 0) * st.faith * 0.6 + (b.food ?? 0) * st.food + (b.cap ?? 0) * 0.6) / (3 + t.era * 2); } for (const k in UNITS) if (UNITS[k].tech === t.id) v += st.army * 0.35 * (s.war.size ? 2 : 1); return v; }; do_({ t: 'research', tech: list.map(t => [val(t), t.id]).sort((a, b) => b[0] - a[0])[0][1] }); }
   }
@@ -70,10 +70,12 @@ function think(G, p, m) {
 }
 function religion(G, p, m, units, cities, do_) {
   const s = G.S[p], st = m.style, r = religionOf(G, p), rank = Object.keys(BELIEFS).map(k => [worth(st, BELIEFS[k].fx) + G.rng.next() * 0.1, k]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
-  if (r < 0) { if (!foundReligionProblem(G, p) && do_({ t: 'religion', id: rank[0] })) return; } else if (!reformProblem(G, p)) do_({ t: 'reform', id: rank.find(k => !G.religions[r].b.includes(k)) });
+  const majority = s.maj >= 0 && s.maj !== s.r ? s.maj : -1; if (r >= 0 && s.r !== r) do_({ t: 'creed', r }); else if (r < 0 && majority >= 0 && st.faith >= 0.5) do_({ t: 'creed', r: majority });
+  // 신앙을 아끼는 나라만 종교를 만들고, 나머지는 퍼져 온 종교를 받아들이거나 무교로 남는다
+  if (r < 0) { const few = G.religions.length < 2, want = st.faith >= (few ? 0.5 : 1) && s.r < 0 && G.religions.length < Math.max(2, Math.round(G.nations.length / 3)) && !foundReligionProblem(G, p); if (ripe(G, m, 'found', want, m.lv.faith + (st.faith < 1 ? 150 : st.faith < 2 ? 60 : 0)) && do_({ t: 'religion', id: rank[0] })) return; } else if (!reformProblem(G, p)) do_({ t: 'reform', id: rank.find(k => !G.religions[r].b.includes(k)) });
   const mine = units.filter(u => u.kind === 'missionary'), busy = c => mine.filter(u => u.mission === c.id).length; let goals = [];
-  if (r >= 0) goals = G.cities.filter(c => G.known[p].has(c.id) && c.r !== r && !atWar(G, p, c.owner) && busy(c) < 2);
-  const value = (c, tile) => distance(G.map, c.tile, tile) + (c.owner === p ? -8 : 0) + (G.S[c.owner].r === r ? 14 : 0) - (c.f[r] ?? 0) * 0.08;
+  if (r >= 0) goals = G.cities.filter(c => G.known[p].has(c.id) && c.r !== r && !atWar(G, p, c.owner) && busy(c) < 3 && !guarded(G, c, r));
+  const value = (c, tile) => distance(G.map, c.tile, tile) + (c.owner === p ? -8 : 0) + (G.S[c.owner].r === r ? 14 : 0) - (c.f[r] ?? 0) * 0.12 + (1 - openTo(G, c, r)) * 10;
   for (const u of mine) if (!u.mission && !u.path.length) { const list = goals.filter(c => u.r === r).sort((a, b) => value(a, u.tile) - value(b, u.tile)).slice(0, 4); if (!list.some(c => preach(G, u, c) === '')) u.idle = (u.idle ?? 0) + 1; if (u.idle > 30) do_({ t: 'disband', unit: u.id }); }
   if (goals.length && mine.length < 1 + st.spread * 2 + s.era * 0.8) { const from = cities.filter(c => c.r === r && !missionaryProblem(G, p, c)).sort((a, b) => Math.min(...goals.map(g => value(g, a.tile))) - Math.min(...goals.map(g => value(g, b.tile))))[0]; if (from) { do_({ t: 'missionary', city: from.id }); return; } }
   if (!feastProblem(G, p) && (r < 0 || !goals.length || s.faith > feastCost(G, p) + missionaryCost(G, p) * 2)) do_({ t: 'feast' });
@@ -83,7 +85,7 @@ function produce(G, p, m, units, army, cities, do_) {
   const queuedArmy = cities.reduce((a, c) => a + c.queue.filter(q => q[0] === 'u' && !['u:settler', 'u:scout'].includes(q)).length, 0), have = army.length + queuedArmy;
   const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
-    if (c.queue.length) continue; const can = k => !buildProblem(G, c, k); let pick = null;
+    if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
     if (have < cities.length && can('u:warrior')) pick = bestUnit(G, c, st);
     else if (count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
     else if (!war && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= findSites(G, p, cities)).length > count('settler')) pick = 'u:settler';
@@ -104,15 +106,15 @@ function bestUnit(G, c, st) {
 }
 function diplomacy(G, p, m, do_) {
   const s = G.S[p], st = m.style, met = [...s.met].filter(o => G.S[o].alive), mine = power(G, p), e = 1 + s.era, wealth = Math.max(0, s.gold - 30 * e);
-  for (const x of G.offers.filter(x => x.to === p && G.tick - x.at > (2 + x.id % 3) * SEC)) { // 받은 제안: 이득이면 수락, 조금 모자라면 역제안, 아니면 거절
+  for (const x of G.offers.filter(x => x.to === p && G.tick - x.at > (2 + x.id % 3) * m.lv.slow * SEC)) { // 받은 제안: 이득이면 수락, 조금 모자라면 역제안, 아니면 거절
     const v = offerProblem(G, x.from, p, x) ? -1e9 : judge(G, p, x); if (v >= 0) { do_({ t: 'answer', id: x.id, yes: true }); continue; }
-    const c = v > -1e8 && counterOf(G, p, x, v); if (!c || sendOffer(G, p, x.from, { ...c, re: x.id }, x.turn + 1)) do_({ t: 'answer', id: x.id });
+    const c = v > -1e8 && counterOf(G, p, x, v); const fair = c && judge(G, x.from, { ...cleanDeal(c), from: p, to: x.from, turn: x.turn + 1 }) >= -25 * e; if (!fair || sendOffer(G, p, x.from, { ...c, re: x.id }, x.turn + 1)) do_({ t: 'answer', id: x.id });
   }
   if (every(G, m, 'deals', 20)) for (const d of G.deals.slice()) if ((d.a === p || d.b === p) && d.term < 0) { const o = d.a === p ? d.b : d.a; if (s.rel[o] < -30 || dealValue(G, p, d) < -90 * e) do_({ t: 'quitdeal', id: d.id }); } // 끝이 없는 거래는 손해가 되면 끊는다
   if (G.vote && s.vote === null && G.tick > G.vote.end - 25 * SEC) { // 종주국이나 정말 가까운 나라가 있으면 그 나라를, 아니면 자기를 뽑는다
     const best = met.map(o => [s.rel[o] + (s.ally.has(o) ? 10 : 0), o]).sort((a, b) => b[0] - a[0])[0]; do_({ t: 'vote', to: s.lord >= 0 ? s.lord : best && best[0] > 72 ? best[1] : p }); }
-  if (!every(G, m, 'diplomacy', 12)) return; const asked = m.asked ??= {}, free = met.filter(o => (asked[o] ?? 0) < G.tick && !G.offers.some(x => x.from === p && x.to === o || x.from === o && x.to === p) && G.offers.filter(x => x.to === o).length < 2);
-  const ask = (o, d, wait = 100) => { asked[o] = G.tick + wait * SEC; return sendOffer(G, p, o, d) === ''; };
+  if (!every(G, m, 'diplomacy', 12)) return; const asked = m.asked ??= {}, free = met.filter(o => (asked[o] ?? 0) + (s.snub[o] ?? 0) * 60 * SEC < G.tick && !G.offers.some(x => x.from === p && x.to === o || x.from === o && x.to === p) && G.offers.filter(x => x.to === o).length < 2);
+  const ask = (o, d, wait = 100) => { asked[o] = G.tick + wait * SEC; const x = sensible(G, p, o, d, wealth); return !!x && sendOffer(G, p, o, x) === ''; };
   if (s.lord >= 0) { const l = s.lord; if (!revoltProblem(G, p) && (mine > power(G, l) * 0.4 || G.S[l].war.size) && G.rng.next() < 0.12) { do_({ t: 'independ' }); return; } if (s.unrest > 40 && free.includes(l) && s.gold > 260 * e) { ask(l, { pact: ['free'], give: { gold: Math.floor(s.gold * 0.8) } }, 200); return; } }
   for (const o of subjectsOf(G, p)) { const t = G.S[o]; if (t.tie === 'colony' && !t.ease && t.unrest > 35 && st.aggr < 1) do_({ t: 'ease', to: o }); if (t.tie === 'protect' && st.aggr >= 1 && G.rng.next() < 0.02) do_({ t: 'colonize', to: o }); }
   if (st.aggr < 1 || cities_(G, p) > 14) { const c = G.cities.find(c => canRestore(G, p, c)); if (c && !s.war.size && G.rng.next() < 0.05) do_({ t: 'restore', city: c.id }); }
@@ -125,7 +127,7 @@ function diplomacy(G, p, m, do_) {
   const calm = free.filter(o => !s.war.has(o)); if (calm.length) {
     const o = calm.slice().sort((a, b) => s.rel[b] - s.rel[a] + (G.rng.next() - 0.5) * 60)[0], O = G.S[o], my = spareAll(G, p), his = spareAll(G, o), got = countRes(G, p), theirs = countRes(G, o);
     const strategic = k => Object.values(UNITS).some(u => u.res === k && has(G, p, u.tech)), need = Object.keys(his).filter(k => !got[k] && !(s.imp[k] > 0)).sort((a, b) => strategic(b) - strategic(a)), extra = Object.keys(my).filter(k => my[k] > 1 && !theirs[k] && !(O.imp[k] > 0));
-    if (has(G, p, 'kingship') && s.rel[o] > 52 && s.ally.size < 2 && O.ally.size < 3 && O.lord < 0 && s.lord < 0 && !s.ally.has(o) && G.rng.next() < 0.3 * st.rel + 0.08) ask(o, { pact: ['ally'] }, 200);
+    if (has(G, p, 'kingship') && s.rel[o] > 52 && G.S.filter(x => x.alive && x.ally.size).length < G.S.filter(x => x.alive).length / 2 - 1 && allyBloc(G, p).size + allyBloc(G, o).size <= 3 && O.lord < 0 && s.lord < 0 && !s.ally.has(o) && G.rng.next() < 0.12 * st.rel + 0.03) ask(o, { pact: ['ally'] }, 200);
     else if (!s.trade.has(o) && s.trade.size < tradeSlots(G, p) && O.trade.size < tradeSlots(G, o) && has(G, p, 'writing') && s.rel[o] > 0 && G.rng.next() < 0.25 + st.rel * 0.25) ask(o, { pact: ['route'] });
     else if (has(G, p, 'writing') && need.length && G.rng.next() < 0.5) { const k = need[0], n = Math.min(his[k], strategic(k) ? 1 : 2), d = { ...terms(o), want: { res: { [k]: n } }, give: { res: extra[0] ? { [extra[0]]: 1 } : {}, gold: 0 } }, v = judge(G, o, { ...cleanDeal(d), from: p, to: o }), pay = Math.ceil(Math.max(0, -v) * 1.1 / 5) * 5; if (pay < wealth * 0.5) { d.give.gold = pay; ask(o, d, 150); } }
     else if (has(G, p, 'writing') && extra.length && O.gold > 60 * e && G.rng.next() < 0.5) { const k = extra[0], n = Math.min(3, my[k] - 1); const t = terms(o), price = resInfo(k).yield.reduce((a, b) => a + b) * 20 * (0.6 + e * 0.4) * n * (t.term < 0 ? 1.6 : t.term / 300), slow = has(G, p, 'currency') && G.rng.next() < 0.6, each = Math.max(5, Math.round(price / payments(t) / 5) * 5); ask(o, { ...t, give: { res: { [k]: n } }, want: slow ? { pg: Math.min(each, Math.floor(O.gold * 0.5)) } : { gold: Math.min(Math.floor(O.gold * 0.5), Math.round(price / 5) * 5) } }, 150); }
@@ -138,6 +140,16 @@ function diplomacy(G, p, m, do_) {
     const side = [o, ...G.S[o].ally, ...(G.S[o].lord >= 0 ? [G.S[o].lord] : [])].filter(x => !s.ally.has(x)).reduce((a, x) => a + power(G, x) * (x === o ? 1 : 0.6), 0), ratio = mine / (side + 8), just = (s.cause[o] ?? 0) > G.tick; // 동맹국까지 셈에 넣는다
     if (ratio > 1.4 && s.rel[o] < 45 && G.rng.next() < st.aggr * 0.022 * (just ? 5 : 1) * (s.r >= 0 && G.S[o].r === s.r ? 0.25 : 1) * Math.min(2.5, ratio) * (s.rel[o] < 0 ? 1.6 : 1)) { do_({ t: 'war', to: o }); return; }
   }
+}
+// 상대가 받을 만한 제안으로 다듬는다. 달라는 것을 줄이고, 우리에게 남는 장사일 때만 금을 얹는다. 그래도 거절당할 것 같으면 보내지 않는다
+export function sensible(G, p, o, raw, wealth) {
+  const d = cleanDeal(raw), e = 1 + G.S[p].era, view = () => ({ ...d, from: p, to: o, turn: 0 }); if (offerProblem(G, p, o, view())) return null; let v = judge(G, o, view()); if (v >= 0) return d;
+  if (d.pact.includes('peace') && d.pact.length > 1) { const x = { pact: ['peace'], give: raw.give }; return sensible(G, p, o, x, wealth); }
+  if (d.want.gold) { d.want.gold = Math.max(0, Math.floor((d.want.gold + v * 1.1) / 5) * 5); if (d.threat && d.want.gold < 20) return null; v = judge(G, o, view()); }
+  while (v < 0 && d.want.pg > 5) { d.want.pg -= 5; v = judge(G, o, view()); }
+  if (v < 0 && !d.threat && wealth > 0) { d.give.gold += Math.min(Math.floor(wealth * 0.5), Math.ceil(-v * 1.1 / 5) * 5); v = judge(G, o, view()); }
+  if (v < 0 || offerProblem(G, p, o, view())) return null; if (d.threat || d.pact.some(k => k !== 'route' && k !== 'ally')) return d;
+  return judge(G, p, { ...d, give: d.want, want: d.give, from: o, to: p, turn: 0 }) >= -10 * e ? d : null;
 }
 const cities_ = (G, p) => G.cities.reduce((n, c) => n + (c.owner === p), 0);
 function pickFront(G, p, cities, army, m) {
