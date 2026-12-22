@@ -16,7 +16,7 @@ export const TECHS = [
 export const TECH = Object.fromEntries(TECHS.map((t, i) => [t.id, Object.assign(t, { i })]));
 export const TECH_COST = [30, 130, 460, 1250, 2900, 5000, 8000, 10500];
 
-// 유닛: pack 한 칸에 뭉치는 최대 수(없으면 6), str 전투력, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
+// 유닛: pack 한 칸에 뭉치는 최대 수(없으면 보병류로 10), str 전투력, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
 export const UNITS = {
   scout: { name: '정찰병', str: 4, speed: 1.25, sight: 3, cost: 12 },
   settler: { name: '개척자', str: 0, speed: 0.75, sight: 2, cost: 34 },

@@ -6,7 +6,7 @@ import { UNITS } from './data.js';
 import { SEC, order, canEnter, hostileAt, foreignCity, say } from './sim.js';
 
 export const soldier = u => UNITS[u.kind].str > 0 && u.kind !== 'scout'; // 정찰병, 개척자, 선교사는 어느 칸에나 함께 설 수 있다
-export const packOf = kind => UNITS[kind].pack ?? 6;
+export const packOf = kind => UNITS[kind].pack ?? 10;
 export const garrison = (G, p) => 4 + G.S[p].era; // 도시 하나에 머물 수 있는 싸우는 유닛 수
 export const inCity = (G, c) => G.units.filter(u => !u.in && u.owner === c.owner && u.tile === c.tile && soldier(u)).length;
 const standing = (G, u) => !u.path.length || G.tick - (u.halt ?? -99) < 3;
