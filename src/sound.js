@@ -8,7 +8,7 @@ import walk1 from './sound/walk1.wav'; import walk2 from './sound/walk2.wav'; im
 const SOUNDS = {
   click: [[click], 0.45, [-1.5, -0.75, 0, 0.75, 1.5], 0], tech: [[tech], 0.55, [0], 0],
   swing: [[swing1, swing2, swing3, swing4, swing5, swing6, swing7], 0.3, [-1, 0, 1], 0.05], hit: [[hit1, hit2, hit3], 0.5, [-1, 0, 1], 0.06],
-  gun: [[gun], 0.32, [-1.5, -0.5, 0, 1], 0.07], cannon: [[gun], 0.6, [-9, -8, -7], 0.08], explosion: [[explosion], 0.5, [-3, -1.5, 0, 1], 0.09], walk: [[walk1, walk2, walk3], 0.32, [-1, 0, 1], 0.11],
+  gun: [[gun], 0.32, [-1.5, -0.5, 0, 1], 0.07], cannon: [[gun], 0.6, [-9, -8, -7], 0.08], explosion: [[explosion], 0.5, [-3, -1.5, 0, 1], 0.09], walk: [[walk1, walk2, walk3], 0.85, [-1, 0, 1], 0.11],
 };
 export const LEVELS = ['끔', '작게', '크게'], GAIN = [0, 0.35, 1], VOICES = 24;
 const any = (list, not) => { const l = list.length > 1 ? list.filter(x => x !== not) : list; return l[Math.random() * l.length | 0]; }; // 바로 앞과 같은 것은 피한다

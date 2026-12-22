@@ -154,9 +154,12 @@ function placeAim() { // 화살표와 테두리는 매 순간 따라다닌다
   if (aim.show && innerWidth <= 820) { el.hidden = true; return; } el.hidden = false; el.className = side; if (el.dataset.say !== say) { el.dataset.say = say; el.lastElementChild.innerHTML = say; } el.lastElementChild.hidden = !say;
   const x = side === 'right' ? r.right : side === 'left' ? r.left : (r.left + r.right) / 2, y = side === 'below' ? r.bottom : side === 'above' ? r.top : (r.top + r.bottom) / 2, w = el.lastElementChild.offsetWidth / 2 + 8; el.style.transform = `translate(${x}px,${y}px)`; el.style.setProperty('--dx', (side === 'right' || side === 'left' ? 0 : Math.max(w - x, Math.min(W - w - x, 0))) + 'px');
 }
+let towns = null, townsOf = null; // 이미 있던 도시들. 새로 세운 내 도시를 알아채려고 기억한다
+function hearTowns() { const old = townsOf === G ? towns : null; townsOf = G; towns = new Set(old ?? []); let mine = false; for (const c of G.cities) { if (old && !old.has(c.id) && c.owner === me) mine = true; towns.add(c.id); } if (mine) sound.play('tech'); }
 let monk = -1; // 새로 부른 선교사를 바로 고르려고 기억해 둔 번호
 let labels = [], labelSig = '', paintAt = 0, miniAt = 0;
 function paint(now) {
+  hearTowns();
   if (monk >= 0) { const u = G.units.find(u => u.kind === 'missionary' && u.owner === me && u.id > monk); if (u) { sel = [u.id]; monk = -1; } }
   sel = picked().map(u => u.id); const c = G.cities.find(x => x.id === city && x.owner === me && x.y), list = picked(), S = G.S[me]; if (!c) city = 0;
   put('top', topHtml(G, me)); if (panel) put('panelBody', PANELS[panel][1]()); $('city').hidden = !c; if (c) put('city', cityHtml(G, me, c)); put('bottom', list.length ? unitsHtml(G, me, list, armed) : idleHtml(G, me));
@@ -237,7 +240,7 @@ function tap(id, x, y) { // 손가락으로 누른 칸: 내 유닛이나 도시�
   const own = G.units.some(u => u.owner === me && (u.progress > 0.5 ? u.path[0] : u.tile) === id) || G.cities.some(c => c.tile === id && c.owner === me);
   const flock = sel.length && picked().every(u => u.kind === 'missionary') && G.cities.some(c => c.tile === id && c.owner === me && picked().some(u => c.r !== u.r)); if (sel.length && (!own || flock)) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); return; } mouse = own ? null : { x, y }; if (!own) city = 0; pickTile(id);
 }
-function order(id) { if (sel.length) { mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); navigator.vibrate?.(20); } }
+function order(id) { if (sel.length) { sound.play('click'); mouse = null; act({ t: 'move', units: sel, to: id }); mark(id); navigator.vibrate?.(20); } }
 cv.oncontextmenu = e => e.preventDefault();
 cv.onpointerdown = e => { if (!running) return; cv.setPointerCapture(e.pointerId); const finger = e.pointerType === 'touch';
   if (finger) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); clearTimeout(drag?.hold); $('box').style.display = 'none'; if (fingers.size > 1) { drag = null; if (fingers.size === 2) pinch = { ...spread(), turn: 0, on: false }; return; } }
@@ -255,7 +258,7 @@ cv.onpointercancel = e => { lift(e); clearTimeout(drag?.hold); drag = null; $('b
 cv.onpointerup = e => {
   lift(e); clearTimeout(drag?.hold); const d = drag; drag = null; $('box').style.display = 'none'; if (!d || !running) return; paintAt = 0;
   if (d.box && d.moved >= 5) { const [l, r] = [d.x0, d.x].sort((a, b) => a - b), [t, b] = [d.y0, d.y].sort((a, b) => a - b), got = G.units.filter(u => { if (u.owner !== me) return false; const o = view.unitAt(u.id), p = o && view.project(o.x, o.y + 0.3, o.z); return p && p.x >= l && p.x <= r && p.y >= t && p.y <= b; }), army = got.filter(u => UNITS[u.kind].str && u.kind !== 'scout'); sel = (army.length ? army : got).map(u => u.id); city = 0; boxMode = false; return; }
-  if (d.moved >= (d.finger ? 10 : 5)) return; const id = view.pick(e.clientX, e.clientY); if (id < 0) return;
+  if (d.moved >= (d.finger ? 10 : 5)) return; const id = view.pick(e.clientX, e.clientY); if (id < 0) return; sound.play('click');
   if (d.b === 2) { if (sel.length) { act({ t: 'move', units: sel, to: id }); mark(id); } return; } if (d.b) return; if (d.finger && !d.box) { tap(id, e.clientX, e.clientY); return; }
   const here = G.units.filter(x => x.owner === me && (x.progress > 0.5 ? x.path[0] : x.tile) === id);
   if (d.box) { const ids = here.map(u => u.id); sel = ids.every(i => sel.includes(i)) ? sel.filter(i => !ids.includes(i)) : [...new Set([...sel, ...ids])]; city = 0; return; }
