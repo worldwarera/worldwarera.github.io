@@ -1,3 +1,4 @@
+import { halves } from './squad.js';
 import { createView } from './view.js';
 import { runs, bestSite, sitesOf, siteProblem, onTile, worksOf, buildProblem, held as taken, heldLeft, PINGS, friendsOf, createGame, command, step, remod, recalc, citiesOf, fighter, techProblem, itemCost, cityMax, TICK, MIN_NATIONS, MAX_NATIONS } from './sim.js';
 import { applySnapshot, coast } from './sync.js';
@@ -111,7 +112,7 @@ function begin(game, player, list) {
 let lock = null; async function awake() { try { if (running && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* 안 되는 기기 */ } } // 게임 중에는 휴대폰 화면이 꺼지지 않게
 document.addEventListener('visibilitychange', () => { if (!document.hidden && running) awake(); });
 function open3d(again) {
-  view.load(G, me); $('loading').hidden = true; show(null); running = true; acc = 0; simLast = performance.now(); sel = G.units.filter(u => u.owner === me).slice(0, 1).map(u => u.id); city = 0; hover = -1; era = G.S[me].era; fell = false; armed = ''; labelSig = ''; for (const x of pings) x.el.remove(); pings = []; $('log').innerHTML = $('news').innerHTML = $('react').innerHTML = ''; stack = -1; aiming = false; bannerQ = []; fresh = null; found = null;
+  view.load(G, me); $('loading').hidden = true; show(null); running = true; acc = 0; simLast = performance.now(); sel = G.units.filter(u => u.owner === me).slice(0, 1).map(u => u.id); city = 0; hover = -1; era = G.S[me].era; fell = false; gaveUp = 0; armed = ''; labelSig = ''; for (const x of pings) x.el.remove(); pings = []; $('log').innerHTML = $('news').innerHTML = $('react').innerHTML = ''; stack = -1; aiming = false; bannerQ = []; fresh = null; found = null;
   if (innerWidth < innerHeight) view.cam.tdist = 24; awake(); boxMode = false; mouse = null;
   if (tutor) { document.body.classList.add('learning'); panel = 'x'; setPanel(''); sel = []; enterStep(tutor, 0, ctx()); } else if (again) note('다시 연결됐습니다'); else { setPanel(store('wweSeen') ? '' : 'help'); store('wweSeen', '1'); banner(G.nations[me].full, `수도 ${G.nations[me].capital}에서 시작합니다`); }
 }
@@ -182,6 +183,7 @@ function paintBadges() {
 let looked = ''; // 기술표에서 자세히 보고 있는 기술. 마우스를 올리면 바뀐다
 $('panelBody').addEventListener('pointerover', e => { if (panel !== 'tech' || e.pointerType === 'touch') return; const id = e.target.closest('.node')?.dataset.t; if (id && id !== looked) { looked = id; paintAt = 0; } });
 function hearTech() { const S = G.S[me], done = studying?.G === G && S.techs.has(studying.id) && S.research !== studying.id; if (paintBadges() || done) sound.play('complete'); studying = { G, id: S.research }; }
+let gaveUp = 0; // 나가기로 항복한 때
 let monk = -1; // 새로 부른 선교사를 바로 고르려고 기억해 둔 번호
 let dressed = 0, labels = [], labelSig = '', paintAt = 0, miniAt = 0;
 function paint(now) {
@@ -265,9 +267,11 @@ let armT; function press(b) {
   else if (a === 'find') findRes(v);
   else if (a === 'gather' && aiming?.id) aiming = false;
   else if (a === 'gather') { const on = !aiming; if (panel) setPanel(''); city = 0; stack = -1; aiming = on; } else if (a === 'unrally') act(city ? { t: 'rally', city, to: -1 } : { t: 'gather', to: -1 }); else if (a === 'kind') sel = picked().filter(u => u.kind === v).map(u => u.id);
-  else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
+  else if (a === 'split') halve(); else if (a === 'stop') act({ t: 'stop', units: sel }); else if (a === 'upgrade') for (const u of picked().filter(u => u.kind === v)) act({ t: 'upgrade', unit: u.id });
   else if (a === 'army') pickArmy(); else if (a === 'idle') nextIdle(); else if (a === 'home') goHome(); else if (a === 'box') boxMode = !boxMode; else if (a === 'drop') { sel = []; mouse = null; } else if (a === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => note('전체 화면을 쓸 수 없습니다', true)); }
-  else if (a === 'tutorNext') go(tutor.at + 1); else if (a === 'tutorSolo') $('solo').onclick(); else if (a === 'quit') home(); else if (a === 'again') { if (mode === 'host') { running = false; G = null; $('seed').value = newSeed(); room.set(options()); room.again(); } else { leave(); mode = 'solo'; $('seed').value = newSeed(); solo(); } } else if (a === 'menu') { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = '나가기'; home(); } else { b.dataset.sure = '1'; b.textContent = '정말 나갈까요?'; setTimeout(() => { delete b.dataset.sure; b.textContent = '나가기'; }, 3000); } }
+  else if (a === 'tutorNext') go(tutor.at + 1); else if (a === 'tutorSolo') $('solo').onclick(); else if (a === 'quit') home(); else if (a === 'again') { if (mode === 'host') { running = false; G = null; $('seed').value = newSeed(); room.set(options()); room.again(); } else { leave(); mode = 'solo'; $('seed').value = newSeed(); solo(); } } else if (a === 'menu') { // 살아 있으면 먼저 항복하고 관전한다. 관전 중에 다시 눌러야 나간다. 방장과 연결이 끊겨 항복이 전해지지 않으면 그냥 나갈 수 있다
+    const stay = !tutor && !G.over && G.S[me].alive && !(gaveUp && performance.now() - gaveUp > 2500), closes = mode === 'host' && !G.over && people.some((x, i) => i !== me && x?.human);
+    if (b.dataset.sure) { delete b.dataset.sure; b.textContent = '나가기'; if (stay) { act({ t: 'giveup' }); gaveUp ||= performance.now(); } else home(); } else { b.dataset.sure = '1'; b.textContent = stay ? '관전할까요?' : '정말 나갈까요?'; if (stay) note('한 번 더 누르면 항복하고 관전합니다. 관전 중에 나가기를 누르면 메뉴로 나갑니다'); else if (closes) note('방장이 나가면 방이 닫혀 친구들의 게임도 끝납니다', true); setTimeout(() => { delete b.dataset.sure; b.textContent = '나가기'; }, 3000); } }
   paintAt = 0;
 }
 let held = null, stillAt = 0; const still = () => { stillAt = performance.now() + 350; }; // 목록을 미는 동안에는 화면을 고쳐 쓰지 않는다
@@ -353,8 +357,9 @@ const dragPan = (dx, dy) => { const k = view.cam.dist * 0.72 / innerHeight; pan(
 function pan(x, z) { const c = Math.cos(view.cam.tyaw), s = Math.sin(view.cam.tyaw); view.cam.tx += x * c + z * s; view.cam.tz += z * c - x * s; }
 function pickArmy() { stack = -1; sel = G.units.filter(u => u.owner === me && !u.in && UNITS[u.kind].str && u.kind !== 'scout').map(u => u.id); city = 0; }
 function nextIdle() { stack = -1; const idle = G.units.filter(u => u.owner === me && !u.in && !u.path.length), u = idle[(idle.findIndex(x => x.id === sel[0]) + 1) % idle.length]; if (u) { sel = [u.id]; city = 0; look(u.tile); } }
+function halve() { const half = halves(picked()).map(u => u.id); if (!half.length) { note('한 칸에 둘 이상 뭉친 유닛을 먼저 고르세요', true); return; } act({ t: 'split', units: half }); sel = half; stack = -1; } // 떼어 낸 반을 골라 두어 바로 다른 곳으로 보낼 수 있게 한다
 function goHome() { stack = -1; const c = citiesOf(G, me).find(x => x.capital) ?? citiesOf(G, me)[0]; if (c) { lookCity(c.tile); city = c.id; sel = []; } }
-const DO = { found: () => { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }, army: pickArmy, gather: () => press({ dataset: { ui: 'gather' } }), idle: nextIdle, home: goHome, grid: () => view.toggleGrid(), ping: () => friendsOf(G, me).length ? press({ dataset: { ui: 'ping' } }) : note('동맹국이나 종주국, 보호국, 식민지가 있어야 핑을 보낼 수 있습니다', true) };
+const DO = { found: () => { const u = picked().find(x => x.kind === 'settler'); if (u) act({ t: 'found', unit: u.id }); }, army: pickArmy, gather: () => press({ dataset: { ui: 'gather' } }), split: halve, idle: nextIdle, home: goHome, grid: () => view.toggleGrid(), ping: () => friendsOf(G, me).length ? press({ dataset: { ui: 'ping' } }) : note('동맹국이나 종주국, 보호국, 식민지가 있어야 핑을 보낼 수 있습니다', true) };
 addEventListener('keydown', e => { // 조작키 설정에서 새 키를 기다리는 중이면 그 키는 게임에 쓰지 않는다
   if (!waitingKey()) { if (e.code === 'Escape' && !($('controls').hidden && $('sounds').hidden)) show('home'); return; } e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { takeKey(e.code); paintKeys(); paintAt = 0; }
 }, true);

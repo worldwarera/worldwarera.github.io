@@ -6,7 +6,7 @@ import { diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; im
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
-import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
+import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { halves, packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 test('육각 좌표 왕복과 방향', () => {
   const g = { w: 20, h: 15 };
@@ -415,4 +415,10 @@ test('참가자 화면에서도 근접 유닛은 적 도시 앞에 멈춰서 싸
   const G = world('ram'), H = createGame(opt('ram')), c = G.cities[1]; G.fog[0].fill(1); G.known[0].add(c.id); war(G, 0, 1); const at = within(G.map, c.tile, 3).find(t => distance(G.map, t, c.tile) === 3 && findPath(G, 0, 'warrior', t, c.tile).length === 3), us = Array.from({ length: 5 }, () => addUnit(G, 'warrior', 0, at)); indexUnits(G); command(G, 0, { t: 'move', units: us.map(u => u.id), to: c.tile }); let rammed = 0, near = 0; const sent = {};
   for (let i = 0; i < 40 * SEC; i++) { c.hp = 200; for (const u of us) u.hp = 90; step(G); if (i % 4 === 0) applySnapshot(H, 0, structuredClone(snapshotFor(G, 0, sent))); coast(H, 0, 0.05); for (const u of H.units) if (us.some(x => x.id === u.id) && u.path[0] === c.tile) { near++; rammed = Math.max(rammed, u.progress); } }
   assert.ok(near > 1000); assert.equal(rammed, 0);
+});
+test('뭉친 유닛을 반으로 나누면 절반이 옆 칸에 따로 서고, 다시 합쳐지지 않는다', () => {
+  const G = world('split'), at = within(G.map, G.cities[0].tile, 4).find(t => distance(G.map, t, G.cities[0].tile) === 4 && isPassable(G.map, t) && neighbors(G.map, t).filter(n => isPassable(G.map, n)).length > 3); for (const [kind, n] of [['spearman', 7], ['cavalry', 4]]) { G.units = []; const us = Array.from({ length: n }, () => addUnit(G, kind, 0, at)); indexUnits(G); updateFog(G, 0); const half = halves(us); assert.equal(half.length, Math.floor(n / 2));
+    assert.equal(command(G, 0, { t: 'split', units: half.map(u => u.id) }), ''); run(G, 25); const where = new Set(half.map(u => u.tile)); assert.equal(where.size, 1); assert.ok(!where.has(at)); assert.ok(us.filter(u => !half.includes(u)).every(u => u.tile === at)); }
+  const c = G.cities[0]; G.units = []; const inn = Array.from({ length: 4 }, () => addUnit(G, 'spearman', 0, c.tile)); indexUnits(G); assert.equal(command(G, 0, { t: 'split', units: halves(inn).map(u => u.id) }), ''); run(G, 20); assert.equal(inn.filter(u => u.tile === c.tile).length, 2);
+  assert.notEqual(command(G, 0, { t: 'split', units: [] }), ''); assert.notEqual(command(G, 1, { t: 'split', units: inn.map(u => u.id) }), '');
 });

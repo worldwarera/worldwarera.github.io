@@ -47,6 +47,13 @@ export function send(G, list, to) { // 부대로 나눠 저마다 다른 칸으�
   }
   return ok;
 }
+// 뭉친 부대에서 고른 유닛(반)을 옆 칸으로 떼어 낸다. halves는 화면과 규칙이 함께 쓰는 반 고르기: 칸과 종류마다 절반(홀수면 적은 쪽)
+export function halves(list) { const by = new Map(); for (const u of list) if (soldier(u) && !u.in) { const k = u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); } return [...by.values()].flatMap(l => l.slice(Math.ceil(l.length / 2))); }
+export function split(G, list) {
+  const by = new Map(); let ok = 0; for (const u of list) if (soldier(u) && !u.in) { const k = u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); }
+  for (const s of by.values()) { const { kind, tile, owner: p } = s[0], m = crowds(G, p, s), near = spotsNear(G, p, kind, tile, 3, m, s.length).filter(t => t !== tile).sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile) || !!m.get(a) - !!m.get(b)); for (const u of s) { u.mission = 0; u.hunt = 0; } for (const t of near.slice(0, 12)) { const n = march(G, s, [t]); if (n) { ok += n; break; } } }
+  return ok ? '' : '옆에 나눠 설 빈 칸이 없습니다';
+}
 const mates = (G, u) => u.g ? G.units.filter(x => x.g === u.g && x.tile === u.tile && !x.in && x.goal === u.goal) : [u];
 function jam(G, u, next) { // 앞 부대가 아직 비켜 주지 않은 칸에는 들어가지 않고 한 줄로 기다린다. 서로 마주 보면 엇갈려 지나가고, 너무 오래 막히면 그냥 지나간다
   if (G.cityAt.get(next)?.owner === u.owner) return false; const all = new Set([...(G.at.get(next) ?? []), ...(G.into.get(next) ?? [])]); if (!all.size) return false; let n = 0, mixed = false;

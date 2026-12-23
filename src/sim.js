@@ -3,7 +3,7 @@ import { makeRng, hashSeed } from './rng.js';
 import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T } from './mapgen.js';
 import { makeNations, makeCityName, dress } from './names.js';
 import { neighbors, within, distance } from './hex.js';
-import { packOf, send, gate, squadTick, settle } from './squad.js';
+import { packOf, send, gate, squadTick, settle, split } from './squad.js';
 import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
 import { diplomacyCommand, diplomacyTick, declare, taxOf, burden, subjectsOf, setFree } from './diplomacy.js';
 import { banTick, religionCommand, preach, missions, religionTick, tithe } from './religion.js';
@@ -282,6 +282,7 @@ export function command(G, p, cmd) {
       const c = cityById(G, cmd.city); if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (cmd.to === -1) { c.rally = -1; return ''; } if (!Number.isInteger(cmd.to) || cmd.to < 0 || cmd.to >= G.map.terrain.length || G.fog[p][cmd.to] && G.map.relief[cmd.to] === 2) return '그곳에는 모을 수 없습니다';
       const o = foreignCity(G, p, cmd.to); if (o && G.known[p].has(o.id)) return '다른 국가의 도시에는 모을 수 없습니다'; c.rally = cmd.to === c.tile ? -1 : cmd.to; return '';
     }
+    case 'split': { const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 200) : []).map(mine).filter(u => u && fighter(u.kind)); return list.length ? split(G, list) : '나눌 유닛이 없습니다'; }
     case 'stop': { for (const id of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [])) { const u = mine(id); if (u) { u.mission = 0; u.hunt = 0; u.board = 0; u.drop = undefined; u.g = 0; u.plan = null; } if (u) u.path = u.progress > 0 ? u.path.slice(0, 1) : []; } return ''; }
     case 'found': {
       const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; if (u.kind !== 'settler') return '개척자만 도시를 세울 수 있습니다'; if (u.progress > 0) return '멈춘 뒤에 세울 수 있습니다';
