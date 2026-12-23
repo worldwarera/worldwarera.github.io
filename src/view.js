@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import { unitGeometry, flagAt } from './units.js';
 import { rigShader } from './rig.js';
 import { createEffects } from './effects.js';
-import { MODELS, cityGeometry } from './buildings.js';
+import { MODELS, cityGeometry, buildingParts, buildingGeometry, risingGeometry, siteGeometry, workerGeometry, craneGeometry } from './buildings.js';
+import { mergeGeometries } from './models.js'; import { skinned } from './skin.js';
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
-import { UNITS, health } from './data.js';
+import { UNITS, health } from './data.js'; import { worksOf } from './sim.js';
 import { flagCanvas } from './flags.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
@@ -32,9 +33,9 @@ export function createView(canvas, sound) {
   let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
-  function fogged(material, { grid = false, water = false, rig = null } = {}) {
+  function fogged(material, { grid = false, water = false, rig = null, tex = false } = {}) {
     material.onBeforeCompile = sh => {
-      if (rig) rigShader(sh, rig);
+      if (rig) rigShader(sh, rig); if (tex) skinned(sh);
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -64,7 +65,7 @@ export function createView(canvas, sound) {
           gl_FragColor.rgb = mix(dim, gl_FragColor.rgb, visible);
           ${grid || water ? 'gl_FragColor.rgb = mix(uFogColor*(1.0+0.35*lineK), gl_FragColor.rgb, explored); gl_FragColor.a = mix(1.0, gl_FragColor.a, explored);' : 'if(explored<0.5) discard;'}`);
     };
-    material.customProgramCacheKey = () => 'fog' + grid + water + !!rig;
+    material.customProgramCacheKey = () => 'fog' + grid + water + !!rig + tex;
     disposables.push(material);
     return material;
   }
@@ -168,11 +169,11 @@ export function createView(canvas, sound) {
       }
       if (shown) { const wet = isWater(map, id), x = o.x, z = o.z + (wet ? 0 : 0.5); put(id, res.key, x, wet ? 0 : surf(x, z) - 0.01, z, 1, wet ? rng.next() * 6 : rng.range(-0.25, 0.25), wet ? null : slope(x, z, 0.2)); (marks[res.key] ??= []).push([id, x, (wet ? 0 : surf(x, z)) + 0.62, z]); }
     }
-    propAt = new Map(); cleared = new Set(); hidden = [];
+    propAt = new Map(); cleared = new Map(); hidden = [];
     for (const key in lists) {
-      const g = MODELS[key](), groups = new Map(), era = RESOURCES.find(r => r?.key === key)?.era ?? 0; tiles[key].forEach((id, i) => { const a = (id % map.w / AREA | 0) + ',' + ((id / map.w | 0) / AREA | 0); if (!groups.has(a)) groups.set(a, []); groups.get(a).push(i); });
+      const g = MODELS[key](); g.attributes.aTex.array.fill(0); const groups = new Map(), era = RESOURCES.find(r => r?.key === key)?.era ?? 0; tiles[key].forEach((id, i) => { const a = (id % map.w / AREA | 0) + ',' + ((id / map.w | 0) / AREA | 0); if (!groups.has(a)) groups.set(a, []); groups.get(a).push(i); });
       for (const list of groups.values()) {
-        const m = new THREE.InstancedMesh(g, propMat, list.length); list.forEach((n, i) => { m.setMatrixAt(i, lists[key][n]); const id = tiles[key][n]; if (!propAt.has(id)) propAt.set(id, []); propAt.get(id).push([m, i]); });
+        const m = new THREE.InstancedMesh(g, propMat, list.length); list.forEach((n, i) => { m.setMatrixAt(i, lists[key][n]); const id = tiles[key][n]; if (!propAt.has(id)) propAt.set(id, []); propAt.get(id).push([m, i, key]); });
         m.computeBoundingSphere(); m.castShadow = m.receiveShadow = true; if (era) { m.visible = false; hidden.push([era, m]); } root.add(m);
       }
     }
@@ -203,8 +204,14 @@ export function createView(canvas, sound) {
     dressRev = G.dressRev ?? 0; const old = flagMats; buildFlagMaterials(); for (const f of flags) f.material = flagMats[f.userData.owner]; old.forEach(m => { m.map?.dispose(); m.dispose(); });
     for (const k of [...geoms.keys()]) if (!k.startsWith('flag')) geoms.delete(k); for (const v of unitViews.values()) dropUnit(v); unitViews.clear(); cityRev = -1;
   }
+  const TREES = new Set(['pine', 'palm']);
+  function clearTrees(tiles) { // 건물이 선 칸은 나무만 베고 자원은 남긴다. 건물을 없애면 나무가 돌아온다
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0), old = new THREE.Matrix4();
+    for (const t of tiles) if (!cleared.has(t)) { const cut = []; cleared.set(t, cut); for (const [m, i, key] of propAt.get(t) ?? []) if (TREES.has(key)) { m.getMatrixAt(i, old); cut.push([m, i, old.clone()]); m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; } }
+    for (const [t, cut] of cleared) if (cut && !tiles.has(t)) { cleared.delete(t); for (const [m, i, was] of cut) { m.setMatrixAt(i, was); m.instanceMatrix.needsUpdate = true; } }
+  }
   function hideProps(tile) { // 도시가 들어선 칸의 나무와 자원 모형을 치운다
-    if (cleared.has(tile)) return; cleared.add(tile); const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    if (cleared.has(tile) && !cleared.get(tile)) return; cleared.set(tile, null); const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const [m, i] of propAt.get(tile) ?? []) { if (m.isPoints) { m.geometry.attributes.position.setY(i, -99); m.geometry.attributes.position.needsUpdate = true; } else { m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; } }
   }
   // 바뀐 도시와 국경만 다시 만든다
@@ -212,16 +219,61 @@ export function createView(canvas, sound) {
     cityRev = G.cityRev; knownRev = G.knownRev[me]; const alive = new Set(), tiles = G.nations.map(() => []);
     for (const c of G.cities) {
       if (!knows(c)) continue; alive.add(c.id); tiles[c.owner].push(...c.territory); hideProps(c.tile);
-      const era = G.S[c.owner].era, sig = [c.owner, G.nations[c.owner].color, era, Math.min(16, c.pop), c.b, c.r].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
-      const o = center(G.map, c.tile); heights.level(c.tile, era >= 6 ? '#87888a' : era >= 4 ? '#a59a88' : '#b59c70'); const top = groundY(c.tile), sea = [0, 1, 2, 3, 4, 5].filter(k => { const t = neighbor(G.map, c.tile, k); return t >= 0 && isWater(G.map, t); });
-      const m = new THREE.Mesh(cityGeometry(c, G.nations[c.owner], era, (x, z) => surf(o.x + x, o.z + z) - top, sea.length ? seaDir(o, c.tile, sea[0]) : null, G.nations[G.religions[c.r]?.p]?.color), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m); cityViews.set(c.id, { m, f, sig });
+      const era = G.S[c.owner].era, sig = [c.owner, G.nations[c.owner].color, era, Math.min(16, c.pop), c.b, Object.values(c.at), G.nations[G.religions[c.r]?.p]?.color].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
+      const o = center(G.map, c.tile); heights.level(c.tile, era >= 6 ? '#87888a' : era >= 4 ? '#a59a88' : '#b59c70'); const top = groundY(c.tile), nat = G.nations[c.owner], faith = G.nations[G.religions[c.r]?.p]?.color;
+      const m = new THREE.Mesh(cityGeometry(c, nat, era, (x, z) => surf(o.x + x, o.z + z) - top), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m);
+      const parts = c.b.filter(b => c.at[b] !== undefined).flatMap(b => { const q = center(G.map, c.at[b]), s = stand(c.at[b], b); return buildingParts(b, nat, era, faith).map(g => g.rotateY(s.r).translate(q.x - o.x, s.y - top, q.z - o.z)); }), land = parts.length ? new THREE.Mesh(mergeGeometries(parts), propMat) : null; if (land) { land.position.copy(m.position); land.castShadow = land.receiveShadow = true; root.add(land); }
+      cityViews.set(c.id, { m, f, sig, land });
     }
     for (const [id, v] of cityViews) if (!alive.has(id)) { dropCity(v); cityViews.delete(id); }
     tiles.forEach((t, i) => { const sig = G.nations[i].color + t.length + ':' + t.reduce((a, x) => (a * 31 + x) | 0, 7), old = borders[i]; if (old?.sig === sig) return; if (old?.m) { root.remove(old.m); old.m.geometry.dispose(); } borders[i] = { sig, m: t.length ? buildBorder(t, G.nations[i].color) : null }; });
     for (const [era, m] of hidden) m.visible = reveal || G.S[me].era >= era;
   }
-  const seaDir = (o, tile, k) => { const w = center(G.map, neighbor(G.map, tile, k)); return { dir: Math.atan2(w.z - o.z, w.x - o.x), y: -groundY(tile) }; };
-  function dropCity(v) { root.remove(v.m); flags.delete(v.f); v.m.geometry.dispose(); }
+  // 건물 터의 높이와 방향. 땅에서는 터 네 귀퉁이 가운데 가장 높은 곳에 맞추고, 항구는 땅을 등지고 바다를 본다
+  function stand(tile, id) {
+    const o = center(G.map, tile); if (id !== 'harbor') return { y: Math.max(...[[0, -0.27], [-0.44, -0.56], [0.44, -0.56], [-0.44, 0.02], [0.44, 0.02]].map(([x, z]) => surf(o.x + x, o.z + z))) + 0.012, r: 0 };
+    const k = [0, 1, 2, 3, 4, 5].find(k => { const t = neighbor(G.map, tile, k); return t >= 0 && !isWater(G.map, t); }), w = k === undefined ? null : center(G.map, neighbor(G.map, tile, k)); return { y: 0, r: w ? Math.atan2(o.x - w.x, o.z - w.z) : 0 };
+  }
+  function dropCity(v) { root.remove(v.m); flags.delete(v.f); v.m.geometry.dispose(); if (v.land) { root.remove(v.land); v.land.geometry.dispose(); } }
+
+  // ---------- 공사장: 터를 잡고, 비계를 세우고, 건물이 아래에서 위로 올라간다 ----------
+  let works = new Map(), worker = {}, crane = null, treeSig = '';
+  function dropWork(v) { root.remove(v.g); v.geo.forEach(g => g.dispose()); }
+  function moveWorks() {
+    const alive = new Set(), used = [];
+    for (const c of G.cities) {
+      if (!knows(c)) continue; for (const b of c.b) if (c.at[b] !== undefined) used.push(c.at[b]);
+      for (const w of worksOf(G, c)) {
+        if (c.owner !== me && !reveal && (w.wait || !sees(w.tile))) continue; const key = c.id + w.id, nat = G.nations[c.owner], sig = [w.tile, w.wait, nat.color].join(); alive.add(key); used.push(w.tile); let v = works.get(key); if (v && v.sig !== sig) { dropWork(v); v = null; }
+        if (!v) {
+          const o = center(G.map, w.tile), s = stand(w.tile, w.id), sea = w.id === 'harbor', g = new THREE.Group(), rise = risingGeometry(w.id, nat, G.S[c.owner].era, G.nations[G.religions[c.r]?.p]?.color), geo = [rise, siteGeometry(rise.userData.top, w.wait, sea)], mesh = new THREE.Mesh(rise, propMat), frame = new THREE.Mesh(geo[1], propMat); g.position.set(o.x, s.y, o.z); g.rotation.y = s.r; for (const m of [mesh, frame]) { m.castShadow = m.receiveShadow = true; g.add(m); } v = { g, geo, rise, mesh, sig, men: [], k: -1 };
+          if (!w.wait) {
+            const at = sea ? [[-0.3, 0.3], [0.32, 0.25]] : [[-0.42, 0.14], [0.2, 0.15], [0.43, -0.2]]; for (const [i, [x, z]] of at.entries()) { const m = new THREE.Mesh(worker[nat.color] ??= workerGeometry(nat.color), propMat); m.position.set(x, sea ? 0.09 : 0, z); m.rotation.y = i * 2.1 + (x > 0 ? 2.4 : 0.4); m.scale.setScalar(1.25); m.castShadow = true; g.add(m); v.men.push(m); }
+            const arm = new THREE.Mesh(crane ??= craneGeometry(), propMat); arm.position.set(sea ? 0.3 : -0.42, Math.min(1, rise.userData.top + 0.22), sea ? -0.3 : -0.55); arm.castShadow = true; g.add(arm); v.arm = arm; const pole = new THREE.Mesh(worker.pole ??= new THREE.CylinderGeometry(0.014, 0.02, 1, 6).translate(0, 0.5, 0), worker.mat ??= lambert({ color: '#c4482c' })); pole.position.set(arm.position.x, 0, arm.position.z); pole.scale.y = arm.position.y; g.add(pole);
+            const bar = v.bar = new THREE.Group(); bar.add(new THREE.Mesh(barGeo, barMats[0]), new THREE.Mesh(barGeo, barMats[2])); bar.children[0].scale.set(0.8, 0.09, 1); bar.children[1].position.z = 0.002; bar.children.forEach((x, i) => { x.renderOrder = 6 + i; }); bar.position.y = rise.userData.top + 0.42; g.add(bar);
+          }
+          root.add(g); works.set(key, v);
+        }
+        const k = w.wait ? 0 : Math.max(0.03, w.k); if (k !== v.k) { v.k = k; v.rise.setDrawRange(0, w.wait ? 0 : v.rise.userData.upTo(k)); }
+        if (v.bar) { v.bar.quaternion.copy(v.g.quaternion).invert().multiply(camera.quaternion); const h = Math.max(0.02, w.k), q = v.bar.children[1]; q.scale.set(0.76 * h, 0.055, 1); q.position.x = -0.38 * (1 - h); }
+        const t = U.uTime.value; v.men.forEach((m, i) => { m.rotation.x = Math.max(0, Math.sin(t * 7 + i * 1.9)) * 0.45; m.position.y = (w.id === 'harbor' ? 0.09 : 0) + Math.max(0, Math.sin(t * 7 + i * 1.9 + 2)) * 0.018; }); if (v.arm) v.arm.rotation.y = Math.sin(t * 0.5) * 0.7 - 0.7;
+      }
+    }
+    for (const [k, v] of works) if (!alive.has(k)) { dropWork(v); works.delete(k); } const sig = used.join(); if (sig !== treeSig) { treeSig = sig; clearTrees(new Set(used)); }
+  }
+  // 건물 자리를 고르는 동안: 지을 수 있는 칸은 초록, 막힌 칸은 빨강. 가리킨 칸에는 지을 건물이 비쳐 보인다
+  let plots = null, plotSig = '';
+  function showPlots(p, hover) {
+    const sig = p ? p.id + p.city + p.ok.join() : ''; if (sig !== plotSig) {
+      plotSig = sig; if (plots) { root.remove(plots.g); plots.geo.forEach(g => g.dispose()); plots = null; }
+      if (p) {
+        const fan = tiles => { const pos = []; for (const id of tiles) { const o = center(G.map, id), y = Math.max(0, groundY(id)) + 0.06; for (let k = 0; k < 6; k++) { const a = cornerOffset(k), b = cornerOffset(k + 1), ya = Math.max(0, heights.cornerH(id, k)) + 0.06, yb = Math.max(0, heights.cornerH(id, (k + 1) % 6)) + 0.06; pos.push(o.x, y, o.z, o.x + a.x * 0.9, ya, o.z + a.z * 0.9, o.x + b.x * 0.9, yb, o.z + b.z * 0.9); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g; };
+        const mat = (color, opacity) => (worker[color] ??= new THREE.MeshBasicMaterial({ color, opacity, transparent: true, depthTest: false, side: THREE.DoubleSide, toneMapped: false })), geo = [fan(p.ok), fan(p.no), buildingGeometry(p.id, G.nations[me], G.S[me].era)], g = new THREE.Group(); geo.slice(0, 2).forEach((x, i) => { const m = new THREE.Mesh(x, i ? mat('#e2402c', 0.3) : mat('#5fe05a', 0.42)); m.renderOrder = 4; m.frustumCulled = false; g.add(m); });
+        const ghost = new THREE.Mesh(geo[2], worker.ghost ??= new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.85 })); ghost.visible = false; g.add(ghost); root.add(g); plots = { g, geo, ghost };
+      }
+    }
+    if (!plots) return; const on = p.ok.includes(hover); plots.ghost.visible = on; if (on) { const o = center(G.map, hover), s = stand(hover, p.id); plots.ghost.position.set(o.x, s.y, o.z); plots.ghost.rotation.y = s.r; }
+  }
   function buildBorder(tiles, color) { // 영토 바깥 변에만 띠를 두른다
     const { map } = G, set = new Set(tiles), pos = [];
     for (const id of tiles) for (let k = 0; k < 6; k++) {
@@ -297,7 +349,7 @@ export function createView(canvas, sound) {
     disposables = []; unitViews = new Map(); geoms = new Map(); cityViews = new Map(); borders = []; borderMats = {}; kits = []; corpses = []; doomed = new Set(); effects.clear(); G = game; me = player; reveal = all ? new Uint8Array(G.owner.length).fill(2) : null; lastFx = G.tick; root = new THREE.Group(); scene.add(root);
     const { map } = G; fogNow = new Float32Array(map.w * map.h);
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
-    U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true });
+    U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true }, { tex: true }); works = new Map(); worker = {}; crane = null; treeSig = plotSig = ''; plots = null;
     dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
     rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
@@ -327,7 +379,7 @@ export function createView(canvas, sound) {
     const lean = wetA === wetB ? 0 : wetA ? 0.24 : -0.24, afloat = !dom && (wetA && wetB || (wetA || wetB) && surf(x + Math.sin(dir) * lean, z + Math.cos(dir) * lean) < 0);
     return { x, y: afloat ? 0 : stand(x, z), z, dir, afloat };
   }
-  function frame(dt, { selected = [], hover = -1, rally = null }) {
+  function frame(dt, { selected = [], hover = -1, rally = null, place = null }) {
     U.uTime.value += dt;
     const fog = fogOf(), k = 1 - Math.exp(-dt * 7); let changed = false;
     for (let i = 0; i < fog.length; i++) { const d = fog[i] / 2 - fogNow[i]; if (d) { fogNow[i] = Math.abs(d) < 0.004 ? fog[i] / 2 : fogNow[i] + d * k; changed = true; } }
@@ -340,7 +392,7 @@ export function createView(canvas, sound) {
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
     if (dressRev !== (G.dressRev ?? 0)) redress();
-    if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
+    if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities(); moveWorks(); showPlots(place, hover);
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
     for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += health(u); t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: health(u), sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
