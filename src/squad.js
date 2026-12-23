@@ -40,7 +40,7 @@ export function send(G, list, to) { // 부대로 나눠 저마다 다른 칸으�
     if (home) { if (d.dom !== 'sea' && seats > 0) { const inn = s.slice(0, seats); seats -= inn.length; ok += march(G, inn, inn.length === n ? [...meet, to] : [to]); s = s.slice(inn.length); if (!s.length) continue; } }
     if (foe) {
       const r = d.range ?? 1, here = s[0].tile, wet = t => !d.dom && G.fog[p][t] && isWater(map, t) ? 4 : 0, spots = within(map, to, r).filter(t => t !== to && open(G, p, kind, t, m, n)).sort((a, b) => distance(map, a, here) + wet(a) - distance(map, b, here) - wet(b) || distance(map, b, to) - distance(map, a, to));
-      let sent = 0; for (const t of spots.slice(0, 8)) if ((sent = march(G, s, [...meet, t, ...(d.range || d.dom ? [] : [to])])) && s.some(u => (u.plan.at(d.range || d.dom ? -1 : -2) ?? u.goal) === t || u.tile === t)) { add(m, t, kind, n); break; } else sent = 0;
+      let sent = 0; for (const t of spots.slice(0, 8)) if ((sent = march(G, s, [...meet, t, ...(d.range || d.dom ? [] : [to])])) && s.some(u => (u.plan?.at(d.range || d.dom ? -1 : -2) ?? u.goal) === t || u.tile === t)) { add(m, t, kind, n); break; } else sent = 0;
       if (!sent && d.dom !== 'sea') sent = march(G, s, [...meet, to]); ok += sent; continue;
     }
     let sent = 0; for (const t of (d.dom === 'sea' && G.fog[p][to] && !isWater(map, to) && !home ? [] : spotsNear(G, p, kind, to, 4, m, s.length)).slice(0, 10)) if ((sent = march(G, s, [...meet, t]))) { add(m, t, kind, s.length); break; } ok += sent;
