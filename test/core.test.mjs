@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
+import { capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { snapshotFor, applySnapshot } from '../src/sync.js';
 import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
@@ -388,3 +388,10 @@ test('AI는 처음에 승리 목표를 고르게 나눠 갖고, 앞서가는 나
   const G = createGame(opt('aims')); step(G); runAI(G, () => true); const n = {}; for (const m of G.mind) n[m.style.aim] = (n[m.style.aim] ?? 0) + 1; assert.deepEqual(n, { conquest: 2, science: 2, culture: 2, religion: 2 });
   for (const s of G.S) for (let i = 0; i < 8; i++) if (G.S[i] !== s) s.met.add(i); G.tick = 500 * SEC; G.S[3].cul = CULTURE_GOAL * 0.8; assert.equal(rivalOf(G, 1), 3); assert.equal(rivalOf(G, 3), -1); assert.ok(commonFoe(G, 1, 2));
 });
+test('항복하면 바로 멸망하고 지도 전체를 관전한다', () => {
+  const G = world('giveup'), n = G.nations.length, c = G.cities.find(c => c.owner === 0), at = c.tile, need = capNeed(G); assert.equal(command(G, 0, { t: 'giveup' }), ''); assert.equal(G.S[0].alive, false); assert.ok(!G.units.some(u => u.owner === 0)); assert.ok(!G.cities.includes(c)); assert.equal(G.owner[at], -1); assert.ok(capNeed(G) <= need); assert.ok(G.fog[0].every(v => v === 2)); assert.equal(G.known[0].size, G.cities.length); assert.notEqual(command(G, 0, { t: 'giveup' }), '');
+  const d = G.cities.find(c => c.owner === 1); war(G, 2, 1); command(G, 1, { t: 'giveup' }); assert.equal(d.owner, 2); const e = G.cities.find(c => c.owner === 3); bind(G, 4, 3, 'protect'); command(G, 3, { t: 'giveup' }); assert.equal(e.owner, 4); run(G, 5); assert.ok(!G.over);
+  const H = createGame(opt('giveup')), snap = snapshotFor(G, 0, {}); applySnapshot(H, 0, structuredClone(snap)); assert.equal(H.S[0].alive, false); assert.equal(H.S[0].quit, true); assert.equal(H.cities.length, G.cities.length); assert.equal(H.units.length, G.units.filter(u => !u.in).length); assert.equal(capNeed(H), capNeed(G)); assert.match(topHtml(H, 0), /관전 중/);
+  for (const p of [2, 4, 5, 6]) command(G, p, { t: 'giveup' }); run(G, 2); assert.equal(G.over?.p, 7); assert.equal(n, 8);
+});
+test('AI 사이에서 한 나라가 항복해도 게임이 이어진다', () => { const G = createGame(opt('aiquit')); for (let i = 0; i < 260 * SEC; i++) { step(G); runAI(G, () => true); if (i === 120 * SEC) command(G, 0, { t: 'giveup' }); if (i === 180 * SEC) command(G, 1, { t: 'giveup' }); } assert.ok(!G.over); });

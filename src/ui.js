@@ -1,7 +1,7 @@
 // 화면 글자와 단추를 만드는 함수들. 상태를 읽어 HTML 글만 돌려준다.
 // data-do = 게임 명령(JSON), data-ui = 화면 동작, data-arm = 두 번 눌러야 실행
 import { keep, statText, maxHp, health, ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, FAITH_HOLD, fxText, unlockList } from './data.js';
-import { isCap, capLost, moveProblem, MOVE_TIME, MOVE_WAIT, runs, worksOf, held, cityKeep, buildKeep, cargo, room, rider, citiesOf, fighter, autoOf, broke, techProblem, techCost, eraProgress, polProblem, itemOf, itemCost, itemRate, buildProblem, buyCost, popCap, foodNeed, cityMax, cityStr, foundProblem, upgradeProblem, upgradeCost, tradeSlots, upkeep, power, score, atWar, has, hasResource, RATE, SEC, MAX_QUEUE } from './sim.js';
+import { isCap, capLost, moveProblem, MOVE_TIME, MOVE_WAIT, runs, worksOf, held, cityKeep, buildKeep, cargo, room, rider, citiesOf, fighter, autoOf, broke, techProblem, techCost, eraProgress, polProblem, itemOf, itemCost, itemRate, buildProblem, buyCost, popCap, foodNeed, cityMax, cityStr, foundProblem, upgradeProblem, upgradeCost, tradeSlots, upkeep, power, score, atWar, has, hasResource, RATE, SEC, MAX_QUEUE, capNeed } from './sim.js';
 import { distance } from './hex.js';
 import { packOf, garrison, soldier } from './squad.js';
 import { kbd, keysHtml } from './keys.js';
@@ -36,7 +36,7 @@ export function topHtml(G, me, guide = '') {
   return `<button class="who" data-ui="panel:mine" title="우리나라 정보와 자원">${flagSvg(n)}<div><b>${n.full}</b><small>${GOVS[s.gov].name}${s.chaos ? `, 혼란 ${s.chaos}초` : ''}</small></div></button>
   <div class="era"><b>${ERAS[s.era]} 시대</b><span class="pips" title="다음 시대까지 기술 ${ERA_NEED}개">${s.era < 7 ? Array.from({ length: ERA_NEED }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('') : ''}</span></div>
   ${stat('gold', n0(Math.floor(s.gold)), s.inc.gold)}${stat('sci', n0(Math.floor(s.sci)), s.inc.sci)}${stat('cul', n0(Math.floor(s.cul)), s.inc.cul)}${has(G, me, 'ritual') ? stat('faith', n0(Math.floor(s.faith)), s.inc.faith) : ''}
-  <button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : guide && techPlan(s, guide)[0] ? `<span>기술 고르기<small>추천: ${TECH[techPlan(s, guide)[0]].name}</small></span>` : '기술 고르기'}</button>`;
+  ${!s.alive ? '<button class="study" data-ui="panel:win"><span>관전 중<small>지도 전체가 보입니다</small></span></button>' : `<button class="study ${t ? '' : 'call'}" data-ui="panel:tech">${t ? `<span>${t.name}<small>${clock((techCost(G, me, t.id) - s.sci) / Math.max(1e-6, s.inc.sci))}</small></span>${bar(s.sci / techCost(G, me, t.id), 'sci')}` : guide && techPlan(s, guide)[0] ? `<span>기술 고르기<small>추천: ${TECH[techPlan(s, guide)[0]].name}</small></span>` : '기술 고르기'}</button>`}`;
 }
 // 지금 새로 할 수 있는 일들. 단추 위의 빨간 숫자와 알림 소리에 쓴다. '!'로 시작하는 것은 끝낼 때까지 남고, 나머지는 화면을 열어 보면 사라진다
 export function chances(G, me) {
@@ -54,7 +54,7 @@ export function politicsHtml(G, me) {
 }
 const points = (G, i, me) => i === me || !G.guest ? score(G, i) : G.S[i].score ?? 0;
 export function victoryHtml(G, me) {
-  const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => new Set(G.cities.filter(c => c.capital && (c.owner === i || (G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')) && (i === me || G.known[me].has(c.id))).map(c => c.home)).size, need = Math.floor(N.length * 0.6) + 1;
+  const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => new Set(G.cities.filter(c => c.capital && (c.owner === i || (G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')) && (i === me || G.known[me].has(c.id))).map(c => c.home)).size, need = capNeed(G);
   const list = (val, max, text) => met.map(n => [n, val(n.id)]).sort((a, b) => b[1] - a[1]).filter(([n], i) => i < 3 || n.id === me).map(([n, v]) => `<div class="rank ${n.id === me ? 'me' : ''}">${flagSvg(n)}<span>${n.name}</span><small>${text(v)}</small>${bar(v / max)}</div>`).join('');
   return `<p class="lead">네 가지 중 하나만 먼저 이루면 이깁니다.</p><div class="wins">
   <section><h3>${WIN.conquest}</h3><p>수도 ${need}곳을 차지하거나(식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>

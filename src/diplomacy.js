@@ -249,7 +249,7 @@ function campOf(G, o, kind) { // 의용군이 들어갈 칸: 수도에 자리가
   const c = G.cities.find(c => c.owner === o && c.capital) ?? G.cities.find(c => c.owner === o), at = t => G.units.filter(u => u.tile === t && u.hp > 0 && !u.in); if (!c) return -1; if (at(c.tile).filter(soldier).length < garrison(G, o)) return c.tile;
   return within(G.map, c.tile, 3).filter(t => t !== c.tile && canEnter(G, o, kind, t) && !G.cityAt.get(t) && at(t).every(u => u.owner === o && u.kind === kind) && at(t).length < packOf(kind)).sort((a, b) => distance(G.map, a, c.tile) - distance(G.map, b, c.tile))[0] ?? c.tile;
 }
-export const canRestore = (G, p, c) => c.owner === p && c.home !== p && !G.S[c.home].alive && G.S[p].lord < 0 && has(G, p, GATE.colony) && citiesOf(G, p).length > 1;
+export const canRestore = (G, p, c) => c.owner === p && c.home !== p && !G.S[c.home].alive && !G.S[c.home].quit && G.S[p].lord < 0 && has(G, p, GATE.colony) && citiesOf(G, p).length > 1;
 
 export function diplomacyCommand(G, p, cmd, other) {
   const s = G.S[p], o = cmd.to; if (cmd.t === 'answer') return answer(G, p, cmd.id, !!cmd.yes); if (cmd.t === 'quitdeal') return quitDeal(G, p, cmd.id);

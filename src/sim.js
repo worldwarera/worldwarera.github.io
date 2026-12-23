@@ -290,6 +290,7 @@ export function command(G, p, cmd) {
     case 'research': { const why = techProblem(G, p, cmd.tech); if (!why) { s.research = cmd.tech; s.goal = null; return ''; } const path = techPath(G, p, cmd.tech); if (!path) return why; s.research = path[0]; s.goal = cmd.tech; return ''; }
     case 'gov': { if (!Object.hasOwn(GOVS, cmd.id)) return '없는 제도입니다'; if (s.gov === cmd.id) return '이미 이 제도입니다'; if (s.chaos > 0) return '정치 혼란이 끝난 뒤에 바꿀 수 있습니다'; const why = polProblem(G, p, GOVS[cmd.id]); if (why) return why; s.gov = cmd.id; s.chaos = CHAOS; remod(G, p); G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: ${GOVS[cmd.id].name} 채택`); }); return ''; }
     case 'policy': { if (!Object.hasOwn(POLICIES, cmd.id)) return '없는 정책입니다'; const d = POLICIES[cmd.id]; if (s.pol[d.kind] === cmd.id) return '이미 시행 중입니다'; const why = polProblem(G, p, d); if (why) return why; const g = 15 + s.era * 25; if (s.gold < g) return `정책을 바꾸려면 금 ${g}이 필요합니다`; s.gold -= g; s.pol[d.kind] = cmd.id; remod(G, p); return ''; }
+    case 'giveup': giveUp(G, p); return '';
     case 'capital': { const c = cityById(G, cmd.city), why = moveProblem(G, p, c); if (why) return why; s.move = { city: c.id, end: G.tick + MOVE_TIME * SEC }; say(G, p, `${c.name}(으)로 천도를 시작했습니다. ${MOVE_TIME}초 걸립니다`); return ''; }
     case 'staycap': { if (!s.move) return '천도하는 중이 아닙니다'; s.move = null; return ''; }
     case 'raze': { const c = cityById(G, cmd.city); if (!c || !runs(G, p, c)) return '내 도시가 아닙니다'; if (!c.b.includes(cmd.id)) return '없는 건물입니다'; if (held(G, c)) return '점령지의 건물은 전쟁이 끝난 뒤에 없앨 수 있습니다'; c.b = c.b.filter(b => b !== cmd.id); clearSites(c); c.hp = Math.min(c.hp, cityMax(c)); recalc(G, c); G.cityRev++; return ''; }
@@ -387,6 +388,14 @@ function capture(G, u, c) {
   u.tile = c.tile; u.path = []; u.progress = 0; u.plan = null; u.g = 0; spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => { updateFog(G, i); }); sayAll(G, `${G.nations[p].name}, ${G.nations[from].name}의 ${c.name} 점령`); if (c.capital && c.home === from && citiesOf(G, from).length) say(G, from, `수도 ${c.name}을(를) 빼앗겨 금 생산이 30% 줄었습니다`);
   if (!citiesOf(G, from).length) fall(G, from, p);
 }
+export const capNeed = G => Math.floor((G.nations.length - (G.razed ?? 0)) * 0.6) + 1; // 정복 승리에 필요한 수도의 수. 사라진 수도는 빼고 센다
+// 항복: 전쟁 중이면 도시마다 가장 가까운 적국이, 종주국이 있으면 종주국이 갖는다. 둘 다 없으면 도시가 사라지고 빈 땅이 된다
+function giveUp(G, p) {
+  const s = G.S[p], foes = [...s.war].filter(o => citiesOf(G, o).length), lord = s.lord; s.quit = true; sayAll(G, `${G.nations[p].full} 항복`); for (const u of G.units.filter(u => u.owner === p)) kill(G, u);
+  const near = (o, c) => Math.min(...citiesOf(G, o).map(x => distance(G.map, x.tile, c.tile))), heirs = citiesOf(G, p).map(c => [c, held(G, c) ? c.was : foes.length ? foes.map(o => [near(o, c), o]).sort((a, b) => a[0] - b[0])[0][1] : lord]);
+  for (const [c, o] of heirs) if (o >= 0) { transferCity(G, c, o); c.was = undefined; } else { for (const t of c.territory) if (G.owner[t] === p) G.owner[t] = -1; G.cities = G.cities.filter(x => x !== c); for (const k of G.known) k.delete(c.id); }
+  for (const c of G.cities) if (c.was === p) c.was = undefined; G.razed = G.nations.length - new Set(G.cities.filter(c => c.capital).map(c => c.home)).size; indexUnits(G); G.cityRev++; fall(G, p); G.nations.forEach((_, i) => updateFog(G, i));
+}
 function fall(G, p, by) {
   const s = G.S[p]; s.alive = false; for (const u of G.units.filter(u => u.owner === p)) kill(G, u); G.S.forEach((o, i) => { o.war.delete(p); o.trade.delete(p); o.ally.delete(p); }); for (const x of subjectsOf(G, p)) setFree(G, x); s.war.clear(); s.trade.clear(); s.ally.clear(); s.lord = -1; s.tie = ''; dress(G);
   sayAll(G, `${G.nations[p].full} 멸망`);
@@ -431,17 +440,20 @@ export function step(G) {
   }
   for (let p = 0; p < G.nations.length; p++) if ((G.tick + p) % SEC === 0) economy(G, p);
   for (const p of dirty) if (G.S[p].alive) updateFog(G, p);
-  if (G.tick % SEC === 0) { settle(G); diplomacyTick(G); moveTick(G); check(G); banTick(G); missions(G); if (G.tick % (5 * SEC) === 0 && !G.over) religionTick(G); while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); }
+  if (G.tick % SEC === 0) { settle(G); diplomacyTick(G); moveTick(G); G.S.forEach((s, p) => { if (!s.alive) updateFog(G, p); }); check(G); banTick(G); missions(G); if (G.tick % (5 * SEC) === 0 && !G.over) religionTick(G); while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); }
   return dirty;
 }
 function check(G) {
   const live = G.S.map((_, i) => i).filter(i => G.S[i].alive); const boss = live.find(p => live.every(o => o === p || G.S[o].lord === p)); if (boss !== undefined) return win(G, boss, 'conquest'); const holds = (p, c) => c.owner === p || (G.S[c.owner].lord === p && G.S[c.owner].tie === 'colony');
-  const caps = G.cities.filter(c => c.capital); for (const p of live) if (new Set(caps.filter(c => holds(p, c)).map(c => c.home)).size > G.nations.length * 0.6) return win(G, p, 'conquest');
+  const caps = G.cities.filter(c => c.capital); for (const p of live) if (new Set(caps.filter(c => holds(p, c)).map(c => c.home)).size >= capNeed(G)) return win(G, p, 'conquest');
   for (const p of live) if (G.S[p].cul >= CULTURE_GOAL && live.every(o => o === p || G.S[p].cul >= G.S[o].cul * 1.15)) return win(G, p, 'culture');
 }
 // 0 미탐사, 1 탐사했지만 지금은 안 보임, 2 보임
 export function updateFog(G, p) {
-  const fog = G.fog[p]; for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
+  const fog = G.fog[p]; if (G.S?.[p]?.alive === false) { // 멸망한 뒤에는 지도 전체를 지켜본다
+    fog.fill(2); if (G.guest) return; for (const c of G.cities) if (!G.known[p].has(c.id)) { G.known[p].add(c.id); G.knownRev[p]++; } G.nations.forEach((_, i) => { if (i !== p) G.S[p].met.add(i); }); return;
+  }
+  for (let i = 0; i < fog.length; i++) if (fog[i] === 2) fog[i] = 1;
   const see = (tile, r) => { for (const t of within(G.map, tile, r + (G.map.relief[tile] === 1 ? 1 : 0))) fog[t] = 2; };
   const S = G.S?.[p], ours = o => o === p || !!S && (S.ally.has(o) || G.S[o].lord === p); // 동맹국과 속한 국가의 시야를 함께 본다
   for (const c of G.cities) if (ours(c.owner)) { see(c.tile, 3); if (c.pop >= 9) see(c.tile, 4); }

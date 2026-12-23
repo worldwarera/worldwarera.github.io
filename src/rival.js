@@ -1,12 +1,12 @@
 // 누가 승리에 가까운지 재고, 너무 앞서가는 국가를 가려낸다. AI의 견제와 동맹 판단에 쓴다
 import { CULTURE_GOAL } from './data.js';
-import { SEC } from './sim.js';
+import { SEC, capNeed } from './sim.js';
 import { army } from './diplomacy.js';
 import { winNeed } from './religion.js';
 
 export function progress(G, i) { // 네 가지 승리에 얼마나 다가갔는지(0~1)
   const s = G.S[i], homes = new Set(G.cities.filter(c => c.capital && c.home !== i && (c.owner === i || G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')).map(c => c.home)), R = G.religions.findIndex(r => r.p === i);
-  return { conquest: Math.min(1, homes.size / (G.nations.length * 0.6)), science: s.era / 7 * 0.55 + s.project * 0.15, culture: Math.min(1, s.cul / CULTURE_GOAL), religion: R < 0 ? 0 : G.relWin?.r === R ? 1 : Math.min(0.9, (G.religions[R].n ?? 0) / Math.max(1, winNeed(G))) };
+  return { conquest: Math.min(1, homes.size / capNeed(G)), science: s.era / 7 * 0.55 + s.project * 0.15, culture: Math.min(1, s.cul / CULTURE_GOAL), religion: R < 0 ? 0 : G.relWin?.r === R ? 1 : Math.min(0.9, (G.religions[R].n ?? 0) / Math.max(1, winNeed(G))) };
 }
 export const lead = (G, i) => Object.entries(progress(G, i)).sort((a, b) => b[1] - a[1])[0]; // 가장 앞선 승리와 그 정도
 // 다른 국가들의 평균보다 얼마나 앞섰는지. 시대처럼 모두가 함께 오르는 값에 속지 않는다
