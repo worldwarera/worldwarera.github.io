@@ -1,5 +1,6 @@
 // 기술표: 왼쪽에서 오른쪽으로 이어지는 나무. 선이 엇갈리지 않게 자리를 미리 정해 두었다.
 import { ERAS, ERA_NEED, TECHS, TECH, unlockList } from './data.js';
+import { buildText, perMin } from './guide.js';
 import { techProblem, techPath, techCost, eraProgress } from './sim.js';
 import { cmd, clock, n0, bar, pic, needRes } from './ui.js';
 
@@ -32,5 +33,5 @@ export function techHtml(G, me, look, touch) {
   <div class="techwrap"><div class="tree"><div class="canvas" style="width:${TREE_W}px;height:${TREE_H}px">${bands}<svg width="${TREE_W}" height="${TREE_H}" aria-hidden="true">${lines}</svg>${nodes}</div></div>
   <div class="techinfo"><div class="tihead"><h3>${t.name}</h3><small>${ERAS[t.era]} 시대, 과학 ${n0(cost(t))}</small>${go}${touch || st !== 'open' ? '' : '<small>표에서 바로 눌러도 연구합니다</small>'}</div>
     <div class="tireq">${t.req.length ? `<div><small>먼저 필요</small>${chips(t.req.map(r => TECH[r]), true)}</div>` : '<div><small>먼저 필요한 기술 없음</small></div>'}${next.length ? `<div><small>다음 기술</small>${chips(next, false)}</div>` : ''}${path && path.length > 1 ? `<div><small>차례</small><b>${path.map(x => TECH[x].name).join(' → ')}</b></div>` : ''}</div>
-    <div class="tiun">${unlockList(focus).map(u => `<span class="un">${u.pic ? pic(u.pic, G.nations[me]) : ''}<span><i>${u.kind}</i> <b>${u.name}</b>${u.res ? ` <span class="rqs">${needRes(G, me, u.res)}</span>` : ''}<em>${u.text}</em></span></span>`).join('')}</div></div></div>`;
+    <div class="tiun">${unlockList(focus, d => buildText(d, perMin(G))).map(u => `<span class="un">${u.pic ? pic(u.pic, G.nations[me]) : ''}<span><i>${u.kind}</i> <b>${u.name}</b>${u.res ? ` <span class="rqs">${needRes(G, me, u.res)}</span>` : ''}<em>${u.text}</em></span></span>`).join('')}</div></div></div>`;
 }

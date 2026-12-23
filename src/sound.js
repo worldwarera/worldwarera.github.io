@@ -7,7 +7,7 @@ import walk1 from './sound/walk1.wav'; import walk2 from './sound/walk2.wav'; im
 
 // 소리마다: 파일들, 크기, 음높이 후보(반음), 같은 소리 사이의 최소 간격(초)
 const SOUNDS = {
-  click: [[click], 0.45, [-1.5, -0.75, 0, 0.75, 1.5], 0], tech: [[tech], 0.55, [0], 0], complete: [[complete], 0.6, [0], 0], slide: [[slide], 1, [0], 0], // slide는 원래 음량 그대로
+  click: [[click], 0.45, [-1.5, -0.75, 0, 0.75, 1.5], 0], tech: [[tech], 0.55, [0], 0], ping: [[complete], 0.6, [7], 0.3], complete: [[complete], 0.6, [0], 0], slide: [[slide], 1, [0], 0], // slide는 원래 음량 그대로
   // 여기부터는 단추, 기술 소리의 절반 크기로 줄였다 (우재 요청)
   swing: [[swing1, swing2, swing3, swing4, swing5, swing6, swing7], 0.15, [-1, 0, 1], 0.05], hit: [[hit1, hit2, hit3], 0.25, [-1, 0, 1], 0.06],
   gun: [[gun], 0.16, [-1.5, -0.5, 0, 1], 0.07], cannon: [[gun], 0.3, [-9, -8, -7], 0.08], explosion: [[explosion], 0.25, [-3, -1.5, 0, 1], 0.09], walk: [[walk1, walk2, walk3], 0.425, [-1, 0, 1], 0.11],

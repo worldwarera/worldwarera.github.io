@@ -3,7 +3,7 @@ import { popOf, updateFog, remod, recalc, moveCost, canEnter, score, itemRate, i
 import { spareAll, army } from './diplomacy.js';
 import { dress } from './names.js';
 import { UNITS, KINDS } from './data.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'port', 'allyEnd'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'ease', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'allyEnd'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
@@ -17,7 +17,7 @@ export function snapshotFor(G, p, sent, full = true) {
     s.m = { gold: r1(S.gold), sci: r1(S.sci), cul: r1(S.cul), faith: r1(S.faith), inc: S.inc, pol: S.pol, techs: [...S.techs], ally: [...S.ally], trade: [...S.trade], since: S.since };
     for (const k of STATES) s.m[k] = S[k];
     s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), +o.ease, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith), o.rel.map(Math.round), popOf(G, i)] : [+o.alive]);
-    s.v = [G.relWin]; s.d = [G.offers.filter(o => o.from === p || o.to === p), G.deals.filter(d => d.a === p || d.b === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
+    s.v = [G.relWin]; s.d = [G.offers.filter(o => o.from === p || o.to === p || o.need?.includes(p)), G.deals.filter(d => d.a === p || d.b === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
   }
   return s;
 }

@@ -26,20 +26,20 @@ export const UNITS = {
   horseman: { name: '기병', pack: 5, str: 15, hp: 115, rate: 1.5, hit: 0.85, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
   swordsman: { name: '검병', str: 21, hp: 125, rate: 1.6, hit: 0.95, speed: 0.8, sight: 2, cost: 42, tech: 'ironwork', res: 'iron', up: 'musketeer' },
   catapult: { name: '투석기', pack: 4, str: 14, hp: 80, rate: 4, hit: 2.3, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
-  galley: { name: '갤리선', pack: 4, hold: 4, str: 19, hp: 160, rate: 2.6, hit: 1.2, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
+  galley: { name: '갤리선', pack: 4, hold: 5, str: 19, hp: 160, rate: 2.6, hit: 1.2, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
   pikeman: { name: '장창병', str: 28, hp: 145, rate: 2.2, hit: 1.05, speed: 0.8, sight: 2, cost: 56, tech: 'feudalism', up: 'musketeer' },
   crossbow: { name: '석궁병', str: 24, hp: 110, rate: 2.6, hit: 1.65, range: 2, speed: 0.8, sight: 2, cost: 58, tech: 'machinery', up: 'musketeer' },
   knight: { name: '기사', pack: 5, str: 36, hp: 150, rate: 1.6, hit: 0.95, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
   musketeer: { name: '머스킷병', str: 42, hp: 130, rate: 3, hit: 1.5, speed: 0.8, sight: 2, cost: 86, tech: 'gunpowder', up: 'rifleman' },
   cannon: { name: '대포', pack: 4, str: 32, hp: 110, rate: 4, hit: 2, range: 2, siege: 3, speed: 0.6, sight: 2, cost: 100, tech: 'gunpowder', res: 'iron', up: 'artillery' },
-  frigate: { name: '범선', pack: 3, hold: 6, str: 40, hp: 240, rate: 2.8, hit: 1.4, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
+  frigate: { name: '범선', pack: 3, hold: 10, str: 40, hp: 240, rate: 2.8, hit: 1.4, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
   rifleman: { name: '소총병', str: 58, hp: 140, rate: 2.2, hit: 1.1, speed: 0.85, sight: 2, cost: 130, tech: 'rifling', up: 'infantry' },
   cavalry: { name: '경기병', pack: 5, str: 55, hp: 160, rate: 1.5, hit: 0.85, speed: 1.5, sight: 3, cost: 135, tech: 'rifling', res: 'horse', up: 'tank' },
   infantry: { name: '보병', str: 78, hp: 165, rate: 1.4, hit: 0.75, speed: 0.95, sight: 2, cost: 180, tech: 'massarmy', up: 'mech' },
   artillery: { name: '야포', pack: 4, str: 62, hp: 140, rate: 4.4, hit: 2.2, range: 3, siege: 3, speed: 0.7, sight: 2, cost: 200, tech: 'massarmy', up: 'rocket' },
   tank: { name: '전차', pack: 5, str: 95, hp: 270, rate: 2.6, hit: 1.4, speed: 1.6, sight: 2, cost: 240, tech: 'combustion', res: 'oil', up: 'mbt' },
   bomber: { name: '폭격기', pack: 3, str: 80, hp: 160, rate: 4, hit: 2.2, range: 2, siege: 2, speed: 2.6, sight: 4, cost: 250, tech: 'flight', res: 'oil', dom: 'air' },
-  battleship: { name: '전함', pack: 3, hold: 8, str: 95, hp: 520, rate: 4, hit: 2.1, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
+  battleship: { name: '전함', pack: 3, hold: 15, str: 95, hp: 520, rate: 4, hit: 2.1, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
   mech: { name: '기계화 보병', pack: 5, str: 115, hp: 260, rate: 1.2, hit: 0.7, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
   rocket: { name: '로켓포', pack: 4, str: 95, hp: 185, rate: 5, hit: 2.8, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
   mbt: { name: '현대 전차', pack: 5, str: 145, hp: 340, rate: 2.2, hit: 1.3, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
@@ -62,7 +62,7 @@ export const BUILDINGS = {
   temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, faith: 2, text: '문화 +3, 신앙 +2' },
   market: { name: '시장', cost: 64, tech: 'currency', gold: 3, goldP: 25, text: '금 +3, +25%' },
   aqueduct: { name: '수도교', cost: 80, tech: 'engineering', cap: 7, text: '최대 인구 +7' },
-  harbor: { name: '항구', cost: 70, tech: 'sailing', sea: 1, coast: true, text: '유닛이 바다를 건널 수 있음. 배를 만들고 바다 칸 식량과 금 +1. 영토에 바다가 있어야 함' },
+  harbor: { name: '항구', cost: 70, tech: 'sailing', sea: 1, coast: true, text: '바다 칸마다 식량과 금 +1. 바닷가가 아닌 도시에서도 배를 만듦. 영토에 바다가 있어야 함' },
   workshop: { name: '작업장', cost: 90, tech: 'guild', prod: 3, prodP: 20, text: '생산 +3, +20%' },
   monastery: { name: '수도원', cost: 95, tech: 'theology', sci: 3, faith: 3, text: '과학 +3, 신앙 +3' },
   cathedral: { name: '대성당', cost: 120, tech: 'theology', cul: 6, faith: 4, text: '문화 +6, 신앙 +4' },
@@ -135,14 +135,14 @@ const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, S
   writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금을 주고받습니다']],
   kingship: [['동맹', '유효기한을 정해 함께 보고 함께 지킵니다. 세 나라까지'], ['보호국', '협박하거나 전쟁에서 항복을 받아 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
   ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
-  sailing: [['얕은 바다 건너기', '도시에 항구를 지으면 유닛이 배를 타고 가까운 바다를 건넙니다'], ['군대 태우기', '배마다 육군을 태우고 바닷가에 내립니다']], navigation: [['먼바다 건너기', '항구가 있으면 유닛이 배를 타고 어디든 갑니다'], ['식민지', '약한 나라를 협박해 식민지로 삼습니다']],
+  sailing: [['바다 건너기', '육군과 개척자, 선교사는 배에 타야만 바다를 건넙니다. 갤리선 한 척에 5기까지 탑니다']], navigation: [['먼바다 건너기', '배가 깊은 바다로도 나갑니다. 범선 한 척에 10기까지 탑니다'], ['식민지', '약한 나라를 협박해 식민지로 삼습니다']],
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로
   if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; const w = u.dom === 'sea' ? `바다에서 싸우고 육군 ${u.hold}부대를 태우는 배` : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
   return `${w}. ${u.str ? statText(Object.keys(UNITS).find(k => UNITS[k] === u)) : `체력 ${u.hp}`}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
 }
-export function unlockList(id) {
+export function unlockList(id, text = d => d.text) {
   const out = [], add = (kind, name, text, pic, res) => out.push({ kind, name, text, pic, res }), from = t => Object.entries(t).filter(([, v]) => v.tech === id);
-  for (const [k, u] of from(UNITS)) add('유닛', u.name, role(u), k, u.res); for (const [, b] of from(BUILDINGS)) add('건물', b.name, `도시에 짓습니다. ${b.text}`); for (const [name, text] of SPECIAL[id] ?? []) add('새 기능', name, text);
+  for (const [k, u] of from(UNITS)) add('유닛', u.name, role(u), k, u.res); for (const [, b] of from(BUILDINGS)) add('건물', b.name, `도시에 짓습니다. ${text(b)}`); for (const [name, text] of SPECIAL[id] ?? []) add('새 기능', name, text);
   for (const [, g] of from(GOVS)) add('정치 제도', g.name, fxText(g.fx)); for (const [, p] of from(POLICIES)) add(`${POLICY_KINDS[p.kind]} 정책`, p.name, fxText(p.fx)); return out;
 }

@@ -54,7 +54,7 @@ export function religionCommand(G, p, cmd) {
 }
 export function preach(G, u, c) { // 도시 옆까지 가서 전도한다
   if (atWar(G, u.owner, c.owner)) return '전쟁 중인 국가에는 전도할 수 없습니다'; if (guarded(G, c, u.r)) return '성지는 그 종교를 만든 국가가 지키는 동안 바뀌지 않습니다'; if ((c.f[u.r] ?? 0) >= 90) return '이미 모두 이 종교를 믿습니다';
-  if (distance(G.map, u.tile, c.tile) > 1) { if (!order(G, u, c.tile)) return '그곳으로는 갈 수 없습니다'; if (c.owner !== u.owner && u.path.at(-1) === c.tile) u.path.pop(); }
+  if (distance(G.map, u.tile, c.tile) > 1) { if (!order(G, u, c.tile)) return '걸어서는 갈 수 없는 곳입니다. 바다 건너는 배에 태워 보내세요'; if (c.owner !== u.owner && u.path.at(-1) === c.tile) u.path.pop(); }
   u.mission = c.id; return '';
 }
 export function missions(G) { // 1초에 한 번

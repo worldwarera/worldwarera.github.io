@@ -29,7 +29,7 @@ export function createView(canvas, sound) {
 
   const U = { uFog: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLines: { value: 1 }, uFogColor: { value: new THREE.Color(FOG_COLOR) } };
   const cam = { x: 0, z: 0, dist: 17, yaw: 0, tx: 0, tz: 0, tdist: 17, tyaw: 0 };
-  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
+  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
   function fogged(material, { grid = false, water = false, rig = null } = {}) {
@@ -281,6 +281,11 @@ export function createView(canvas, sound) {
       if (was <= 0 && (c.hull || c.sea || c.air)) effects.boom(root, m.position.x, m.position.y + 0.3 + (c.air ? 1.4 : 0), m.position.z, 1.3); kit.anim.z += dt; kit.anim.y = 0;
     }
   }
+  function dashes(from, to) { // 도시에서 집결지까지 땅을 따라가는 붉은 점선
+    const a = center(G.map, from), b = center(G.map, to), long = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.round(long / 0.62)), dx = (b.x - a.x) / long, dz = (b.z - a.z) / long, w = 0.085, pos = [], idx = [], y = (x, z) => Math.max(0, surf(x, z)) + 0.1;
+    for (let i = 0; i < n; i++) { const p = [(i + 0.12) * long / n, (i + 0.7) * long / n], k = pos.length / 3; for (const s of p) for (const e of [-w, w]) { const x = a.x + dx * s - dz * e, z = a.z + dz * s + dx * e; pos.push(x, y(x, z), z); } idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    rallyLine.geometry.dispose(); rallyLine.geometry = new THREE.BufferGeometry(); rallyLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rallyLine.geometry.setIndex(idx);
+  }
   function ring(color, inner, outer, opacity) {
     const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 6, 1, Math.PI / 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, side: THREE.DoubleSide }));
     m.renderOrder = 5; m.visible = false; return m;
@@ -296,7 +301,8 @@ export function createView(canvas, sound) {
     dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
     rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
-    root.add(hoverRing, pathLine);
+    rallyLine = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#ff2a1c', depthTest: false, transparent: true, side: THREE.DoubleSide })); rallyLine.renderOrder = 6; rallyLine.frustumCulled = false; rallyLine.visible = false; rallyKey = ''; rallyRing = ring('#ff2a1c', 0.78, 0.95, 0.95);
+    root.add(hoverRing, pathLine, rallyLine, rallyRing);
     const home = center(map, G.map.starts[me]);
     Object.assign(cam, { x: home.x, z: home.z, tx: home.x, tz: home.z, dist: all ? 24 : 26, tdist: all ? 24 : 15, yaw: 0, tyaw: 0 });
   }
@@ -321,7 +327,7 @@ export function createView(canvas, sound) {
     const lean = wetA === wetB ? 0 : wetA ? 0.24 : -0.24, afloat = !dom && (wetA && wetB || (wetA || wetB) && surf(x + Math.sin(dir) * lean, z + Math.cos(dir) * lean) < 0);
     return { x, y: afloat ? 0 : stand(x, z), z, dir, afloat };
   }
-  function frame(dt, { selected = [], hover = -1 }) {
+  function frame(dt, { selected = [], hover = -1, rally = null }) {
     U.uTime.value += dt;
     const fog = fogOf(), k = 1 - Math.exp(-dt * 7); let changed = false;
     for (let i = 0; i < fog.length; i++) { const d = fog[i] / 2 - fogNow[i]; if (d) { fogNow[i] = Math.abs(d) < 0.004 ? fog[i] / 2 : fogNow[i] + d * k; changed = true; } }
@@ -371,6 +377,7 @@ export function createView(canvas, sound) {
     for (const f of flags) f.rotation.y = cam.yaw - f.parent.rotation.y;
     const su = selected.length ? G.units.find(u => u.id === selected[0]) : null; pathLine.visible = !!su && su.path.length > 0;
     if (pathLine.visible) { pathLine.geometry.dispose(); pathLine.geometry = new THREE.BufferGeometry().setFromPoints(su.path.map(t => { const c = center(G.map, t); return new THREE.Vector3(c.x, (fog[t] ? groundY(t) : 0) + 0.1, c.z); })); }
+    rallyLine.visible = rallyRing.visible = !!rally; if (rally) { const key = rally.join(); if (key !== rallyKey) { rallyKey = key; dashes(...rally); const c = center(G.map, rally[1]); rallyRing.position.set(c.x, Math.max(0, groundY(rally[1])) + 0.08, c.z); } }
     hoverRing.visible = hover >= 0; if (hover >= 0) { const c = center(G.map, hover); hoverRing.position.set(c.x, (fog[hover] ? Math.min(0.7, groundY(hover)) : 0) + 0.05, c.z); }
     renderer.render(scene, camera);
   }

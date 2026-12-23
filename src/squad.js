@@ -48,8 +48,14 @@ export function send(G, list, to) { // 부대로 나눠 저마다 다른 칸으�
   return ok;
 }
 const mates = (G, u) => u.g ? G.units.filter(x => x.g === u.g && x.tile === u.tile && !x.in && x.goal === u.goal) : [u];
-export function gate(G, u, next) { // 다른 부대가 서 있는 칸에는 멈춰 서지 않는다. true면 이번에는 들어가지 않는다
-  if (!soldier(u) || u.board || u.drop !== undefined) return false; const last = u.path.length === 1, foe = !last && hostileAt(G, u.owner, u.path[1]); if (!last && !foe) return false;
+function jam(G, u, next) { // 앞 부대가 아직 비켜 주지 않은 칸에는 들어가지 않고 한 줄로 기다린다. 서로 마주 보면 엇갈려 지나가고, 너무 오래 막히면 그냥 지나간다
+  if (G.cityAt.get(next)?.owner === u.owner) return false; const all = new Set([...(G.at.get(next) ?? []), ...(G.into.get(next) ?? [])]); if (!all.size) return false; let n = 0, mixed = false;
+  for (const x of all) if (x.owner === u.owner && x !== u && !x.in && x.path.length && soldier(x) && !(u.g && x.g === u.g) && (x.tile === next ? x.progress < 0.3 && x.path[0] !== u.tile : x.progress > 0 && x.path[0] === next)) { n++; if (x.kind !== u.kind) mixed = true; }
+  if (!n || !mixed && n + mates(G, u).length <= packOf(u.kind)) return false; if (G.tick - (u.seen ?? -99) > 5) u.stuck = G.tick; u.seen = G.tick; return G.tick - u.stuck < 15 * SEC;
+}
+export const gate = (G, u, next) => soldier(u) && !u.board && u.drop === undefined && (berth(G, u, next) || jam(G, u, next));
+function berth(G, u, next) { // 다른 부대가 서 있는 칸에는 멈춰 서지 않는다. true면 이번에는 들어가지 않는다
+  const last = u.path.length === 1, foe = !last && hostileAt(G, u.owner, u.path[1]); if (!last && !foe) return false;
   const there = (G.at.get(next) ?? []).filter(x => x.owner === u.owner && soldier(x) && (!u.g || x.g !== u.g) && standing(G, x)), city = G.cityAt.get(next), team = mates(G, u);
   if (city?.owner === u.owner) { if (UNITS[u.kind].dom === 'air' && foe || there.length + team.length <= garrison(G, u.owner)) return false; } else if (!there.length || there.every(x => x.kind === u.kind) && there.length + team.length <= packOf(u.kind)) return false;
   u.halt = G.tick; if ((G.tick + u.id) % 10) return true; // 가끔 다른 자리를 찾아본다
