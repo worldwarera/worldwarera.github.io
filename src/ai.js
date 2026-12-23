@@ -1,6 +1,6 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
 import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, SEC } from './sim.js';
-import { waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
+import { taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { guarded, openTo, religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
 import { tileYield, RESOURCES, isWater } from './mapgen.js';
@@ -158,15 +158,18 @@ function diplomacy(G, p, m, do_) {
   if (!every(G, m, 'diplomacy', 12)) return; const asked = m.asked ??= {}, free = met.filter(o => (asked[o] ?? 0) + (s.snub[o] ?? 0) * 60 * SEC < G.tick && !G.offers.some(x => x.from === p && x.to === o || x.from === o && x.to === p) && G.offers.filter(x => x.to === o).length < 2);
   const ask = (o, d, wait = 100) => { asked[o] = G.tick + wait * SEC; const x = sensible(G, p, o, d, wealth); return !!x && sendOffer(G, p, o, x) === ''; };
   if (s.lord >= 0 && !agitateProblem(G, p) && s.gold > agitateCost(G, p) * 3 && s.rel[s.lord] < 20 && G.rng.next() < 0.1 + st.aggr * 0.15) do_({ t: 'agitate' });
-  if (s.lord >= 0 && free.includes(s.lord) && !G.S[s.lord].war.has(p) && G.rng.next() < 0.15) { const k = s.tie === 'colony' && s.unrest > 40 ? 'raise' : !s.ease ? 'ease' : ''; if (k && ask(s.lord, { pact: [k] }, 180)) return; }
-  if (s.lord < 0 && G.rng.next() < 0.03) { const t = met.find(o => G.S[o].lord >= 0 && G.S[o].lord !== p && s.rel[G.S[o].lord] < -20 && !stirProblem(G, p, o)); if (t !== undefined && s.gold > stirCost(G, p) * 4) do_({ t: 'stir', to: t }); }
-  if (s.lord >= 0) { const l = s.lord; if (!revoltProblem(G, p) && (mine > power(G, l) * 0.4 || G.S[l].war.size) && G.rng.next() < 0.12) { do_({ t: 'independ' }); return; } if (s.unrest > 40 && free.includes(l) && s.gold > 260 * e) { ask(l, { pact: ['free'], give: { gold: Math.floor(s.gold * 0.8) } }, 200); return; } }
-  for (const o of subjectsOf(G, p)) { const t = G.S[o]; if (t.tie === 'colony' && !t.ease && t.unrest > 35 && st.aggr < 1) do_({ t: 'ease', to: o }); if (t.tie === 'protect' && st.aggr >= 1 && G.rng.next() < 0.02) do_({ t: 'colonize', to: o }); }
+  if (s.lord >= 0 && free.includes(s.lord) && !G.S[s.lord].war.has(p) && G.rng.next() < 0.15) { const k = s.tie === 'colony' && s.unrest > 40 ? 'raise' : burden(taxOf(s)) > 12 ? 'ease' : ''; if (k && ask(s.lord, { pact: [k], tax: lighter(taxOf(s)) }, 180)) return; }
+  if (s.lord < 0 && G.rng.next() < 0.03) { const t = met.find(o => G.S[o].lord >= 0 && G.S[o].lord !== p && s.rel[G.S[o].lord] < -20 && !stirProblem(G, p, o)); if (t !== undefined && s.gold > stirCost(G, p) * 4) do_({ t: 'stir', to: t, gold: Math.min(stirCost(G, p) * 2, Math.floor(s.gold / 4)) }); }
+  if (s.lord < 0 && G.rng.next() < 0.05) { // 미워하는 종주국의 속한 국가에 의용군을 보내거나, 함께 싸우겠다고 약속한다
+    const o = met.find(o => { const l = masterOf(G, o); return l >= 0 && l !== p && s.rel[l] < -25 && !s.ally.has(l); }); if (o !== undefined) { const l = masterOf(G, o), kinds = {}; if (army_(G, p) > 8) for (const u of helpers(G, p).slice(0, 2)) kinds[u.kind] = (kinds[u.kind] ?? 0) + 1; if (!G.S[o].vows?.includes(p) && mine + power(G, o) > power(G, l) * 1.2 && !vowProblem(G, p, o)) do_({ t: 'vow', to: o }); else if (!volunteerProblem(G, p, o, kinds)) do_({ t: 'volunteer', to: o, kinds }); }
+  }
+  if (s.lord >= 0) { const l = s.lord; if (!revoltProblem(G, p) && (mine + (s.vows ?? []).reduce((a, v) => a + power(G, v), 0) > power(G, l) * 0.4 || G.S[l].war.size) && G.rng.next() < 0.12) { do_({ t: 'independ' }); return; } if (s.unrest > 40 && free.includes(l) && s.gold > 260 * e) { ask(l, { pact: ['free'], give: { gold: Math.floor(s.gold * 0.8) } }, 200); return; } }
+  for (const o of subjectsOf(G, p)) { const t = G.S[o]; if (t.unrest > 30 && burden(taxOf(t)) > 14 && G.rng.next() < (st.aggr < 1 ? 0.5 : 0.12)) do_({ t: 'tax', to: o, tax: lighter(taxOf(t)) }); if (t.tie === 'protect' && st.aggr >= 1 && G.rng.next() < 0.02) do_({ t: 'colonize', to: o }); }
   if (st.aggr < 1 || cities_(G, p) > 14) { const c = G.cities.find(c => canRestore(G, p, c)); if (c && !s.war.size && G.rng.next() < 0.05) do_({ t: 'restore', city: c.id }); }
   for (const o of s.war) { // 싸움을 끝내는 길: 비기면 평화, 크게 이기면 보호국이나 배상금, 크게 지면 배상금을 낸다
     const t = (G.tick - s.since[o]) / SEC, him = power(G, o); if (!free.includes(o) || t < 100) continue; if (him > mine * 2.6 && has(G, p, 'kingship') && s.lord < 0 && G.S[o].lord < 0 && t > 120) { ask(o, { pact: ['peace', 'submit'] }, 60); break; }
-    if (mine > him * 2.4 && has(G, p, 'kingship') && G.S[o].lord < 0 && s.lord < 0 && t > 140) { ask(o, { pact: ['peace', 'protect'] }, 60); break; }
-    if (mine < him * 0.75 || t > 280) { const won = occupied(G, p, o).filter(c => c.owner === p).length; ask(o, { pact: won && mine > him ? ['peace'] : ['peace', 'back'], give: { gold: mine < him * 0.6 ? Math.floor(wealth * 0.4) : 0 } }, 60); break; }
+    if (mine > him * 2.4 && has(G, p, 'kingship') && G.S[o].lord < 0 && s.lord < 0 && t > 140) { const won = occupied(G, p, o).some(c => c.owner === p); ask(o, { pact: ['peace', has(G, p, 'navigation') && mine > him * 4.5 ? 'colony' : 'protect', ...(won && st.aggr >= 1 ? ['cede'] : [])] }, 60); break; }
+    if (mine < him * 0.75 || t > 280) { const won = occupied(G, p, o).filter(c => c.owner === p).length; ask(o, { pact: won && mine > him ? ['peace', 'cede'] : ['peace'], give: { gold: mine < him * 0.6 ? Math.floor(wealth * 0.4) : 0 } }, 60); break; }
   }
   const terms = o => s.rel[o] > 45 && G.rng.next() < 0.3 ? { term: -1, per: 60 } : s.rel[o] > 25 ? { term: 600, per: 60 } : s.rel[o] > 0 ? { term: 300, per: 60 } : { term: 120, per: 30 }; // 믿는 사이일수록 길게 맺는다
   const calm = free.filter(o => !s.war.has(o)); if (calm.length) {
@@ -178,6 +181,9 @@ function diplomacy(G, p, m, do_) {
     else if (!s.trade.has(o) && s.trade.size < tradeSlots(G, p) && O.trade.size < tradeSlots(G, o) && has(G, p, 'writing') && s.rel[o] > 0 && G.rng.next() < 0.25 + st.rel * 0.25) ask(o, { pact: ['route'] });
     else if (has(G, p, 'writing') && need.length && G.rng.next() < 0.5) { const k = need[0], n = Math.min(his[k], strategic(k) ? 1 : 2), d = { ...terms(o), want: { res: { [k]: n } }, give: { res: extra[0] ? { [extra[0]]: 1 } : {}, gold: 0 } }, v = judge(G, o, { ...cleanDeal(d), from: p, to: o }), pay = Math.ceil(Math.max(0, -v) * 1.1 / 5) * 5; if (pay < wealth * 0.5) { d.give.gold = pay; ask(o, d, 150); } }
     else if (has(G, p, 'writing') && extra.length && O.gold > 60 * e && G.rng.next() < 0.5) { const k = extra[0], n = Math.min(3, my[k] - 1); const t = terms(o), price = resInfo(k).yield.reduce((a, b) => a + b) * 20 * (0.6 + e * 0.4) * n * (t.term < 0 ? 1.6 : t.term / 300), slow = has(G, p, 'currency') && G.rng.next() < 0.6, each = Math.max(5, Math.round(price / payments(t) / 5) * 5); ask(o, { ...t, give: { res: { [k]: n } }, want: slow ? { pg: Math.min(each, Math.floor(O.gold * 0.5)) } : { gold: Math.min(Math.floor(O.gold * 0.5), Math.round(price / 5) * 5) } }, 150); }
+    if (s.lord < 0 && G.tick * G.speed > 600 * SEC && G.rng.next() < st.aggr * 0.05) { // 센 나라는 남의 속한 국가를 내놓으라고 하거나, 자기를 겨눈 동맹을 깨라고 한다
+      const o = calm.find(o => !s.ally.has(o) && G.S[o].lord < 0 && s.rel[o] < 30 && mine > power(G, o) * 2.2 && (subjectsOf(G, o).length || G.S[o].ally.size)); if (o !== undefined) { const sub = subjectsOf(G, o)[0]; if (ask(o, { threat: true, want: sub !== undefined ? mine > power(G, o) * 3.2 ? { sub } : { rid: sub } : { part: -1 } }, 240)) return; }
+    }
     const prey = calm.filter(o => s.lord < 0 && !s.ally.has(o) && G.S[o].lord < 0 && mine > power(G, o) * 1.9 && s.rel[o] < 30 && G.tick * G.speed > 420 * SEC); if (prey.length && G.rng.next() < st.aggr * 0.12) { const o = G.rng.pick(prey), big = mine > power(G, o) * 3.2 && has(G, p, 'kingship'); ask(o, big ? { threat: true, pact: [has(G, p, 'navigation') && mine > power(G, o) * 5 ? 'colony' : 'protect'] } : { threat: true, want: { gold: Math.max(20, Math.floor(G.S[o].gold * 0.35 / 5) * 5) } }, 240); }
   }
   // 전쟁은 초반 6분이 지나고, 힘이 앞서고, 사이가 나쁜 이웃이 있을 때만 고민한다. 협박을 무시한 나라는 더 쉽게 노린다
@@ -188,11 +194,12 @@ function diplomacy(G, p, m, do_) {
     if (ratio > 1.4 && s.rel[o] < 45 && G.rng.next() < st.aggr * 0.022 * (just ? 5 : 1) * (s.r >= 0 && G.S[o].r === s.r ? 0.25 : 1) * Math.min(2.5, ratio) * (s.rel[o] < 0 ? 1.6 : 1)) { do_({ t: 'war', to: o }); return; }
   }
 }
+const lighter = t => ({ ...Object.fromEntries(['gold', 'sci', 'cul', 'faith'].map(k => [k, Math.floor(t[k] / 10) * 5])), res: {} }), army_ = (G, p) => G.units.filter(u => u.owner === p && UNITS[u.kind].str).length;
 // 상대가 받을 만한 제안으로 다듬는다. 달라는 것을 줄이고, 우리에게 남는 장사일 때만 금을 얹는다. 그래도 거절당할 것 같으면 보내지 않는다
 export function sensible(G, p, o, raw, wealth) {
   const d = cleanDeal(raw), e = 1 + G.S[p].era, view = () => ({ ...d, from: p, to: o, turn: 0 }); if (offerProblem(G, p, o, view())) return null; let v = judge(G, o, view()); if (v >= 0 && !d.pact.includes('peace')) return d;
   const ok = v >= 0 && deciders(G, view()).every(i => i === o || !bot(i) || agrees(G, i, view())); if (ok) return d;
-  if (d.pact.includes('peace') && d.pact.length > 1 && !d.pact.includes('back')) return sensible(G, p, o, { pact: ['peace'], give: raw.give }, wealth); if (d.pact.length === 1 && d.pact[0] === 'peace' && occupied(G, p, o).length) return sensible(G, p, o, { pact: ['peace', 'back'], give: raw.give }, wealth); // 땅을 넘기라는 조건이 안 통하면 전쟁 전으로 돌리자고 한다
+  if (d.pact.includes('peace') && d.pact.length > 1) { const next = d.pact.includes('colony') ? d.pact.map(k => k === 'colony' ? 'protect' : k) : d.pact.includes('cede') && d.pact.length > 2 ? d.pact.filter(k => k !== 'cede') : ['peace']; return sensible(G, p, o, { pact: next, give: raw.give }, wealth); } // 땅을 넘기라는 조건이 안 통하면 전쟁 전으로 돌리자고 한다
   if (d.want.gold) { d.want.gold = Math.max(0, Math.floor((d.want.gold + v * 1.1) / 5) * 5); if (d.threat && d.want.gold < 20) return null; v = judge(G, o, view()); }
   while (v < 0 && d.want.pg > 5) { d.want.pg -= 5; v = judge(G, o, view()); }
   if (v < 0 && !d.threat && wealth > 0) { d.give.gold += Math.min(Math.floor(wealth * 0.5), Math.ceil(-v * 1.1 / 5) * 5); v = judge(G, o, view()); }
