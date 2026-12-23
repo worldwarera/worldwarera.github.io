@@ -1,9 +1,9 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
+import { upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { snapshotFor, applySnapshot } from '../src/sync.js';
 import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
-import { ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
+import { might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
 import { runAI } from '../src/ai.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
@@ -258,4 +258,12 @@ test('도시 안에서는 종류가 달라도 정한 수까지 함께 머문다'
   const G = createGame(opt('mixed')), c = G.cities[0]; grant(G, 0, 6); G.S[0].gold = 1e6; G.units = []; G.fog[0].fill(1); const near = neighbors(G.map, c.tile).filter(t => isPassable(G.map, t) && !isWater(G.map, t));
   const kinds = ['tank', 'tank', 'rifleman', 'rifleman', 'rifleman', 'artillery', 'archer', 'cavalry'], l = kinds.map((k, i) => addUnit(G, k, 0, near[i % near.length])); G.S[0].era = 6; indexUnits(G);
   assert.equal(command(G, 0, { t: 'move', units: l.map(u => u.id), to: c.tile }), ''); run(G, 40); assert.ok(l.every(u => u.tile === c.tile)); run(G, 20); assert.ok(l.every(u => u.tile === c.tile));
+});
+test('유닛마다 체력과 공격 속도가 다르고, 비싼 유닛일수록 유지비가 많이 든다', () => {
+  const army = Object.keys(UNITS).filter(k => UNITS[k].str); assert.ok(army.every(k => UNITS[k].hp > 0 && UNITS[k].rate > 0 && UNITS[k].hit > 0)); assert.ok(new Set(army.map(k => UNITS[k].hp)).size > 15); assert.ok(new Set(army.map(k => UNITS[k].rate)).size > 7);
+  for (const k of army) { const up = UNITS[k].up; if (up) { assert.ok(might(up) > might(k), k); assert.ok(keep(up) > keep(k), k); } }
+  const G = createGame(opt('health')), c = G.cities[0]; grant(G, 0, 6); G.units = []; G.S[0].gold = 1e6; G.fog[0].fill(1); const u = addUnit(G, 'cavalry', 0, c.tile); assert.equal(u.hp, UNITS.cavalry.hp); u.hp /= 2; indexUnits(G);
+  run(G, 5); const was = u.hp; run(G, 30); assert.ok(u.hp > was && u.hp <= UNITS.cavalry.hp); run(G, 60); assert.equal(u.hp, UNITS.cavalry.hp);
+  u.kind = 'rifleman'; u.hp = UNITS.rifleman.hp / 2; if (command(G, 0, { t: 'upgrade', unit: u.id }) === '') assert.ok(Math.abs(u.hp - UNITS.infantry.hp / 2) < 1e-6);
+  G.units = []; for (let i = 0; i < 12; i++) addUnit(G, 'warrior', 0, c.tile); assert.equal(upkeep(G, 0), 0); addUnit(G, 'mbt', 0, c.tile); const a = upkeep(G, 0); G.units.pop(); addUnit(G, 'warrior', 0, c.tile); assert.ok(a > upkeep(G, 0) * 20);
 });

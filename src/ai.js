@@ -2,7 +2,7 @@
 import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, SEC } from './sim.js';
 import { agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { guarded, openTo, religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
-import { UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
+import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
 import { tileYield, RESOURCES, isWater } from './mapgen.js';
 import { neighbors, within, distance } from './hex.js';
 import { packOf } from './squad.js';
@@ -67,7 +67,7 @@ function think(G, p, m) {
     if (foe) continue;
     if (home) { if (u.tile !== home.tile && idle(u) && paths++ < 40) go(u, home.tile); continue; }
     if (front) {
-      const to = u.hp < 35 && distance(map, u.tile, front.tile) > 1 ? m.rally : m.go ? front.tile : m.rally, d = distance(map, u.tile, to), stop = m.go && to === front.tile ? UNITS[u.kind].range ?? 1 : 5; // 도시에 다 들어가지 못하면 둘레에 선다
+      const to = health(u) < 0.35 && distance(map, u.tile, front.tile) > 1 ? m.rally : m.go ? front.tile : m.rally, d = distance(map, u.tile, to), stop = m.go && to === front.tile ? UNITS[u.kind].range ?? 1 : 5; // 도시에 다 들어가지 못하면 둘레에 선다
       if (d > stop && (u.aim !== to || idle(u)) && paths++ < 40) go(u, to); continue;
     }
     if (idle(u) && rng.next() < 0.03 && paths++ < 6) { const near = within(map, rng.pick(cities).tile, 3).filter(t => fog[t] && canEnter(G, p, u.kind, t) && (UNITS[u.kind].dom || !isWater(map, t)) && G.owner[t] === p); if (near.length) { const to = rng.pick(near); for (const x of field) if (x.tile === u.tile && x.kind === u.kind && idle(x)) go(x, to); } }
@@ -79,13 +79,13 @@ function lands(G) { // 칸마다 어느 땅덩어리에 속하는지
   for (let i = 0; i < id.length; i++) { if (id[i] >= 0 || isWater(G.map, i)) continue; const q = [i]; id[i] = n; for (let k = 0; k < q.length; k++) for (const t of neighbors(G.map, q[k])) if (id[t] < 0 && !isWater(G.map, t)) { id[t] = n; q.push(t); } n++; } return G.lands = id;
 }
 function sail(G, p, m, front, field, ships, cities, go, idle, do_) { // 바다 건너로 쳐들어갈 때는 항구에 모여 배에 타고, 적의 바닷가에 함께 내린다
-  const { map } = G, id = lands(G), there = id[front.tile], busy = new Set(), home = field.filter(u => !u.in && !isWater(map, u.tile) && id[u.tile] !== there && u.hp >= 35), near = c => distance(map, c.tile, front.tile);
-  for (const u of field) if (!u.in && id[u.tile] === there && u.hp >= 35) { busy.add(u.id); const d = distance(map, u.tile, front.tile); if (d > (UNITS[u.kind].range ?? 1) && (u.aim !== front.tile || idle(u))) go(u, front.tile); } // 이미 건너간 군대는 바로 나아간다
+  const { map } = G, id = lands(G), there = id[front.tile], busy = new Set(), home = field.filter(u => !u.in && !isWater(map, u.tile) && id[u.tile] !== there && health(u) >= 0.35), near = c => distance(map, c.tile, front.tile);
+  for (const u of field) if (!u.in && id[u.tile] === there && health(u) >= 0.35) { busy.add(u.id); const d = distance(map, u.tile, front.tile); if (d > (UNITS[u.kind].range ?? 1) && (u.aim !== front.tile || idle(u))) go(u, front.tile); } // 이미 건너간 군대는 바로 나아간다
   if (cities.some(c => id[c.tile] === there) && home.length < 4) { m.sail = null; return busy; } m.over = G.tick; if ((m.swim ?? 0) > G.tick) return busy; // 건너편에 도시가 있어도 군대는 배로 보낸다
   const S = m.sail ??= { at: G.tick, go: false, port: null, ships: [] }, port = cities.find(c => c.id === S.port) ?? cities.filter(c => coastal(G, c)).map(c => [near(c) - 3 * Math.min(4, home.filter(u => id[u.tile] === id[c.tile]).length), c]).sort((a, b) => a[0] - b[0])[0]?.[1];
   const aboard = s => field.filter(u => u.in === s.id).length, load = l => l.reduce((n, s) => n + aboard(s), 0); let fleet = ships.filter(s => S.ships.includes(s.id)); if (!port) { m.sail = null; return busy; } S.port = port.id;
   const men = home.filter(u => id[u.tile] === id[port.tile]).sort((a, b) => distance(map, a.tile, port.tile) - distance(map, b.tile, port.tile)), hold = l => l.reduce((n, s) => n + UNITS[s.kind].hold, 0), fail = () => { m.sail = null; m.swim = G.tick + 150 * SEC; };
-  if (!S.go) for (const s of ships.filter(s => s.hp >= 50 && !fleet.includes(s)).sort((a, b) => aboard(b) - aboard(a) || distance(map, a.tile, port.tile) - distance(map, b.tile, port.tile))) if (aboard(s) || fleet.length < 5 && hold(fleet) < men.length) fleet.push(s);
+  if (!S.go) for (const s of ships.filter(s => health(s) >= 0.5 && !fleet.includes(s)).sort((a, b) => aboard(b) - aboard(a) || distance(map, a.tile, port.tile) - distance(map, b.tile, port.tile))) if (aboard(s) || fleet.length < 5 && hold(fleet) < men.length) fleet.push(s);
   S.ships = fleet.map(s => s.id); if (!fleet.length) { if (G.tick - S.at > 120 * SEC || !portOk(G, port) || !has(G, p, 'sailing')) fail(); else for (const u of men) { busy.add(u.id); if (distance(map, u.tile, port.tile) > 5 && (u.aim !== port.tile || idle(u))) go(u, port.tile); } return busy; } for (const s of fleet) busy.add(s.id);
   if (S.go) { const full = fleet.filter(aboard); if (!full.length) { m.sail = null; return busy; } if (G.tick - S.at > 240 * SEC) { for (const s of full) do_({ t: 'unload', units: [s.id] }); fail(); return busy; } const rest = full.filter(s => idle(s) && s.drop === undefined); if (rest.length && !do_({ t: 'move', units: rest.map(s => s.id), to: front.tile }) && G.tick - S.at > 20 * SEC) { for (const s of rest) do_({ t: 'move', units: [s.id], to: port.tile }); fail(); } return busy; }
   const crew = men.slice(0, hold(fleet) - load(fleet)); for (const u of crew) { busy.add(u.id); if (!u.board && distance(map, u.tile, port.tile) > 3 && (u.aim !== port.tile || idle(u))) go(u, port.tile); }
@@ -108,7 +108,7 @@ function religion(G, p, m, units, cities, do_) {
 function produce(G, p, m, units, army, cities, do_) {
   const s = G.S[p], st = m.style, war = s.war.size > 0, count = k => units.filter(u => u.kind === k).length + cities.reduce((a, c) => a + c.queue.filter(q => q === 'u:' + k).length, 0);
   const queuedArmy = cities.reduce((a, c) => a + c.queue.filter(q => q[0] === 'u' && !['u:settler', 'u:scout'].includes(q)).length, 0), have = army.length + queuedArmy;
-  const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
+  const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.gold > 2000 && s.inc.gold > 0 ? 0.6 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
     if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
     if (have < cities.length && can('u:warrior')) pick = bestUnit(G, c, st);
@@ -127,7 +127,7 @@ function produce(G, p, m, units, army, cities, do_) {
 }
 function bestUnit(G, c, st) {
   const p = c.owner, list = Object.keys(UNITS).filter(k => UNITS[k].str && k !== 'scout' && UNITS[k].dom !== 'sea' && !buildProblem(G, c, 'u:' + k)).filter(k => { const up = UNITS[k].up; return !(up && !buildProblem(G, c, 'u:' + up)); });
-  const w = list.map(k => [k, UNITS[k].str * (UNITS[k].siege ? (G.S[p].war.size ? 1.3 : 0.6) : UNITS[k].range ? 1.1 : 1) * (short(G, p, k) ? 1.25 : 1) * G.rng.range(0.6, 1.2)]); return 'u:' + (w.sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'warrior');
+  const w = list.map(k => [k, might(k) * (UNITS[k].siege ? (G.S[p].war.size ? 1.3 : 0.6) : UNITS[k].range ? 1.1 : 1) * (short(G, p, k) ? 1.25 : 1) * G.rng.range(0.6, 1.2)]); return 'u:' + (w.sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'warrior');
 }
 function diplomacy(G, p, m, do_) {
   const s = G.S[p], st = m.style, met = [...s.met].filter(o => G.S[o].alive), mine = power(G, p), e = 1 + s.era, wealth = Math.max(0, s.gold - 30 * e);
@@ -187,7 +187,7 @@ function pickFront(G, p, cities, army, m) {
 }
 function patrol(G, p, u, front, foes, cities, go, idle, do_) { // 배: 보이는 적 배를 쫓고, 전쟁 중이면 바닷가 적 도시를 포격하고, 평소에는 우리 바다를 돈다
   const { map } = G; if (idle(u) && G.units.some(x => x.in === u.id) && !do_({ t: 'unload', units: [u.id] })) { const c = cities.filter(c => coastal(G, c)).sort((a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile))[0]; return !!c && do_({ t: 'move', units: [u.id], to: c.tile }); } const r = UNITS[u.kind].range, sea = (tile, near) => within(map, tile, near).filter(t => isWater(map, t) && G.fog[p][t] && canEnter(G, p, u.kind, t)), close = (a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile);
-  const foe = foes.filter(f => isWater(map, f.tile) && distance(map, f.tile, u.tile) <= 9).sort(close)[0], town = !foe && G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id) && sea(c.tile, r).length).sort((a, b) => (b.id === front?.id) - (a.id === front?.id) || close(a, b))[0], goal = u.hp < 35 ? null : foe ?? town;
+  const foe = foes.filter(f => isWater(map, f.tile) && distance(map, f.tile, u.tile) <= 9).sort(close)[0], town = !foe && G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id) && sea(c.tile, r).length).sort((a, b) => (b.id === front?.id) - (a.id === front?.id) || close(a, b))[0], goal = health(u) < 0.35 ? null : foe ?? town;
   if (goal) { if (distance(map, goal.tile, u.tile) <= r) return false; if (!sea(goal.tile, r).length || u.aim === goal.tile && !idle(u)) return false; go(u, goal.tile); return true; }
   if (!idle(u) || G.rng.next() > 0.05) return false; const ports = cities.filter(c => coastal(G, c)); if (!ports.length) return false; const spots = sea(G.rng.pick(ports).tile, 4); if (!spots.length) return false; const to = G.rng.pick(spots); for (const x of G.units) if (x.owner === p && x.tile === u.tile && x.kind === u.kind && !x.in) go(x, to); return true;
 }

@@ -7,7 +7,7 @@ import { MODELS, cityGeometry } from './buildings.js';
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
-import { UNITS } from './data.js';
+import { UNITS, health } from './data.js';
 import { flagCanvas } from './flags.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
@@ -337,7 +337,7 @@ export function createView(canvas, sound) {
     if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities();
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
-    for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += u.hp; t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: u.hp, sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
+    for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += health(u); t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: health(u), sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
     for (const u of G.units) {
       if (u.in) continue; alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
       const p = unitPose(u), { afloat } = p; if (v && v.kind !== (afloat ? 'boat' : u.kind)) { const old = v; dropUnit(v); v = newUnitView(u, afloat, old); unitViews.set(u.id, v); } if (!v) unitViews.set(u.id, v = newUnitView(u, afloat));
@@ -345,7 +345,7 @@ export function createView(canvas, sound) {
       const still = p.dir === null, inCity = still && cityTiles.has(u.tile), each = inCity || nth === 0; if (still && each) { team.spot = crowd.get(u.tile) ?? 0; crowd.set(u.tile, team.spot + 1); }
       const n = still ? team.spot : 0, many = inCity ? 1 : team.n, a = inCity ? Math.PI / 2 + (n % 6) * Math.PI / 3 : n * 2.1 + 0.9, off = inCity ? 0.8 : n ? 0.42 : 0; // 겹친 유닛은 둘레로 벌려 세운다
       if (u.hp < v.hp - 0.5) v.hit = 0.25; v.hp = u.hp; v.hit = Math.max(0, (v.hit ?? 0) - dt); v.atk += dt; const shake = v.hit ? Math.sin(v.hit * 70) * 0.035 : 0, dom = UNITS[u.kind].dom, foot = !dom && !afloat, ease = r => 1 - Math.exp(-dt * r);
-      if (!still) v.aim = null; v.guard = Math.max(0, (v.guard ?? 0) - dt); const ready = still && v.aim && (v.atk < 3.2 || v.guard > 0), ax = v.aim ? v.aim.x - p.x : 0, az = v.aim ? v.aim.z - p.z : 0, al = Math.hypot(ax, az) || 1; v.eng += ((ready ? 1 : 0) - v.eng) * ease(9);
+      if (!still) v.aim = null; v.guard = Math.max(0, (v.guard ?? 0) - dt); const ready = still && v.aim && (v.atk < Math.max(3.2, (UNITS[u.kind].rate ?? 0) + 1.2) || v.guard > 0), ax = v.aim ? v.aim.x - p.x : 0, az = v.aim ? v.aim.z - p.z : 0, al = Math.hypot(ax, az) || 1; v.eng += ((ready ? 1 : 0) - v.eng) * ease(9);
       v.adv += ((ready && !inCity && foot && al < 2.2 ? REACH(u.kind) : 0) - v.adv) * ease(6); if (v.aim) { v.ux = ax / al; v.uz = az / al; }
       if (nth === 0) team.dir = m.rotation.y; const slot = many > 1 ? FORM[Math.min(10, many)][nth % Math.min(10, many)] : FORM[1][0], gap = !foot ? 0.62 : UNITS[u.kind].pack ? 0.52 : 0.42, sx_ = slot[0] * gap, sz_ = slot[1] * gap, fresh = v.fx === undefined, tx = Math.cos(team.dir) * sx_ + Math.sin(team.dir) * sz_, tz = -Math.sin(team.dir) * sx_ + Math.cos(team.dir) * sz_; v.fx = fresh ? tx : v.fx + (tx - v.fx) * ease(6); v.fz = fresh ? tz : v.fz + (tz - v.fz) * ease(6);
       const cx = p.x + Math.cos(a) * off, cz = p.z + Math.sin(a) * off; let x = cx + v.fx + shake + (v.ux ?? 0) * v.adv, z = cz + v.fz + (v.uz ?? 0) * v.adv, d = p.dir, bank = 0; if ((off || many > 1 || v.adv > 0.01) && foot) p.y = Math.max(-0.1, surf(x, z));
@@ -354,11 +354,12 @@ export function createView(canvas, sound) {
       const size = many > 1 ? dom || afloat ? 1.1 : UNITS[u.kind].pack ? 1.05 : many > 6 ? 1.05 : 1.2 : inCity && !dom ? 1.25 : 1.65; if (m.scale.x !== size) m.scale.setScalar(size); if (v.f) v.f.visible = many < 2 || nth === 0;
       let lx = 0, lz = 0; const roll = dom === 'sea' || afloat ? 1 : 0; if (foot) { const [gx, gz] = slope(x, z, 0.22), sy = Math.sin(m.rotation.y), cy = Math.cos(m.rotation.y); lx = -Math.atan(gx * sy + gz * cy); lz = Math.atan(gx * cy - gz * sy); } else if (roll) { lx = Math.sin(U.uTime.value * 1.3 + u.id) * 0.035; lz = Math.sin(U.uTime.value * 1.7 + u.id * 2) * 0.05; } else lz = -bank; // 비탈에서는 땅을 따라 기울고, 물 위에서는 흔들린다
       const lim = v => THREE.MathUtils.clamp(v, -0.5, 0.5), stiff = foot && UNITS[u.kind].speed < 1 && !UNITS[u.kind].siege ? 0.45 : 1; m.rotation.x += (lim(lx) * stiff - m.rotation.x) * ease(12); m.rotation.z += (lim(lz) * stiff - m.rotation.z) * ease(dom === 'air' ? 4 : 12);
-      const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((!still || step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; if (foot && v.go > 0.5) { const d = Math.hypot(x - cam.x, z - cam.z); if (d < walk.d) walk = { d, x, z }; } v.kit.anim.set(v.dist, v.go, v.atk, v.eng);
+      const step_ = v.x === undefined ? 0 : Math.hypot(x - v.x, z - v.z); if (step_ < 0.8) v.dist += step_ / size; v.go += ((!still || step_ > dt * 0.15 ? 1 : 0) - v.go) * ease(10); v.x = x; v.z = z; if (foot && v.go > 0.5) { const d = Math.hypot(x - cam.x, z - cam.z); if (d < walk.d) walk = { d, x, z }; } v.kit.anim.set(v.dist, v.go, v.atk * Math.max(1, 1.6 / (UNITS[u.kind].rate || 2)), v.eng); // 빨리 때리는 유닛은 동작도 빠르다
+     
       m.position.set(x, p.y, z); if (dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
       if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * ease(dom === 'sea' ? 5 : 11); }
-      const hp = many > 1 ? team.hp / many : u.hp, lift = dom === 'air' ? 1.95 : 0.82, zoom = Math.max(1, cam.dist / 16); if (many > 1 && nth === 0) { const tm = tagMat(u.owner, many); if (!v.tag) root.add(v.tag = new THREE.Sprite(tm)); v.tag.material = tm; v.tag.renderOrder = 8; v.tag.visible = true; v.tag.position.set(cx, p.y + lift + 0.3 * zoom, cz); v.tag.scale.set(0.5 * zoom, 0.28 * zoom, 1); }
-      if ((hp < 99 || (many > 1 ? team.sel : sel.has(u.id))) && (many < 2 || nth === 0)) { v.bar.visible = true; const h = Math.max(0.02, hp / 100), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); many > 1 ? v.bar.position.set(cx, p.y + lift, cz) : v.bar.position.set(x, m.position.y + lift, z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(zoom); }
+      const hp = many > 1 ? team.hp / many : health(u), lift = dom === 'air' ? 1.95 : 0.82, zoom = Math.max(1, cam.dist / 16); if (many > 1 && nth === 0) { const tm = tagMat(u.owner, many); if (!v.tag) root.add(v.tag = new THREE.Sprite(tm)); v.tag.material = tm; v.tag.renderOrder = 8; v.tag.visible = true; v.tag.position.set(cx, p.y + lift + 0.3 * zoom, cz); v.tag.scale.set(0.5 * zoom, 0.28 * zoom, 1); }
+      if ((hp < 0.99 || (many > 1 ? team.sel : sel.has(u.id))) && (many < 2 || nth === 0)) { v.bar.visible = true; const h = Math.max(0.02, hp), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); many > 1 ? v.bar.position.set(cx, p.y + lift, cz) : v.bar.position.set(x, m.position.y + lift, z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(zoom); }
       if (many > 1 ? team.sel && nth === 0 : sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(many > 1 ? cx : x, p.y + 0.06, many > 1 ? cz : z); r.scale.setScalar((many > 1 ? 0.95 : 0.6) + Math.sin(U.uTime.value * 4) * 0.02); }
     }
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;

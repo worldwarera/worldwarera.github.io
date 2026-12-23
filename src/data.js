@@ -16,36 +16,40 @@ export const TECHS = [
 export const TECH = Object.fromEntries(TECHS.map((t, i) => [t.id, Object.assign(t, { i })]));
 export const TECH_COST = [30, 130, 460, 1250, 2900, 5000, 8000, 10500];
 
-// 유닛: pack 한 칸에 뭉치는 최대 수(없으면 보병류로 10), str 전투력, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
+// 유닛: pack 한 칸에 뭉치는 최대 수(없으면 보병류로 10), str 전투력, hp 체력, rate 몇 초마다 때리는지, hit 한 번에 주는 피해의 배율, range 사거리(없으면 근접), dom 이동 영역(land/sea/air), siege 도시 공격 배율, res 필요한 자원, up 개량하면 되는 유닛
 export const UNITS = {
-  scout: { name: '정찰병', str: 4, speed: 1.25, sight: 3, cost: 12 },
-  settler: { name: '개척자', str: 0, speed: 0.75, sight: 2, cost: 34 },
-  warrior: { name: '전사', str: 8, speed: 0.8, sight: 2, cost: 16, up: 'swordsman' },
-  archer: { name: '궁수', str: 9, range: 2, speed: 0.8, sight: 2, cost: 24, tech: 'taming', up: 'crossbow' },
-  spearman: { name: '창병', str: 13, speed: 0.8, sight: 2, cost: 26, tech: 'bronze', up: 'pikeman' },
-  horseman: { name: '기병', pack: 5, str: 15, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
-  swordsman: { name: '검병', str: 21, speed: 0.8, sight: 2, cost: 42, tech: 'ironwork', res: 'iron', up: 'musketeer' },
-  catapult: { name: '투석기', pack: 4, str: 14, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
-  galley: { name: '갤리선', pack: 4, hold: 4, str: 19, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
-  pikeman: { name: '장창병', str: 28, speed: 0.8, sight: 2, cost: 56, tech: 'feudalism', up: 'musketeer' },
-  crossbow: { name: '석궁병', str: 24, range: 2, speed: 0.8, sight: 2, cost: 58, tech: 'machinery', up: 'musketeer' },
-  knight: { name: '기사', pack: 5, str: 36, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
-  musketeer: { name: '머스킷병', str: 42, speed: 0.8, sight: 2, cost: 86, tech: 'gunpowder', up: 'rifleman' },
-  cannon: { name: '대포', pack: 4, str: 32, range: 2, siege: 3, speed: 0.6, sight: 2, cost: 100, tech: 'gunpowder', res: 'iron', up: 'artillery' },
-  frigate: { name: '범선', pack: 3, hold: 6, str: 40, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
-  rifleman: { name: '소총병', str: 58, speed: 0.85, sight: 2, cost: 130, tech: 'rifling', up: 'infantry' },
-  cavalry: { name: '경기병', pack: 5, str: 55, speed: 1.5, sight: 3, cost: 135, tech: 'rifling', res: 'horse', up: 'tank' },
-  infantry: { name: '보병', str: 78, speed: 0.95, sight: 2, cost: 180, tech: 'massarmy', up: 'mech' },
-  artillery: { name: '야포', pack: 4, str: 62, range: 3, siege: 3, speed: 0.7, sight: 2, cost: 200, tech: 'massarmy', up: 'rocket' },
-  tank: { name: '전차', pack: 5, str: 95, speed: 1.6, sight: 2, cost: 240, tech: 'combustion', res: 'oil', up: 'mbt' },
-  bomber: { name: '폭격기', pack: 3, str: 80, range: 2, siege: 2, speed: 2.6, sight: 4, cost: 250, tech: 'flight', res: 'oil', dom: 'air' },
-  battleship: { name: '전함', pack: 3, hold: 8, str: 95, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
-  mech: { name: '기계화 보병', pack: 5, str: 115, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
-  rocket: { name: '로켓포', pack: 4, str: 95, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
-  mbt: { name: '현대 전차', pack: 5, str: 145, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
-  missionary: { name: '선교사', str: 0, speed: 1.1, sight: 2, cost: 0, tech: 'ritual', faith: true }, // 신앙으로만 부른다
+  scout: { name: '정찰병', str: 4, hp: 60, rate: 2, hit: 0.8, speed: 1.25, sight: 3, cost: 12 },
+  settler: { name: '개척자', str: 0, hp: 60, speed: 0.75, sight: 2, cost: 34 },
+  warrior: { name: '전사', str: 8, hp: 90, rate: 1.8, hit: 0.9, speed: 0.8, sight: 2, cost: 16, up: 'swordsman' },
+  archer: { name: '궁수', str: 9, hp: 80, rate: 1.6, hit: 1, range: 2, speed: 0.8, sight: 2, cost: 24, tech: 'taming', up: 'crossbow' },
+  spearman: { name: '창병', str: 13, hp: 120, rate: 2.2, hit: 1.05, speed: 0.8, sight: 2, cost: 26, tech: 'bronze', up: 'pikeman' },
+  horseman: { name: '기병', pack: 5, str: 15, hp: 115, rate: 1.5, hit: 0.85, speed: 1.4, sight: 3, cost: 36, tech: 'riding', res: 'horse', up: 'knight' },
+  swordsman: { name: '검병', str: 21, hp: 125, rate: 1.6, hit: 0.95, speed: 0.8, sight: 2, cost: 42, tech: 'ironwork', res: 'iron', up: 'musketeer' },
+  catapult: { name: '투석기', pack: 4, str: 14, hp: 80, rate: 4, hit: 2.3, range: 2, siege: 3, speed: 0.55, sight: 2, cost: 50, tech: 'engineering', up: 'cannon' },
+  galley: { name: '갤리선', pack: 4, hold: 4, str: 19, hp: 160, rate: 2.6, hit: 1.2, range: 2, speed: 1.2, sight: 3, cost: 46, tech: 'sailing', dom: 'sea', up: 'frigate' },
+  pikeman: { name: '장창병', str: 28, hp: 145, rate: 2.2, hit: 1.05, speed: 0.8, sight: 2, cost: 56, tech: 'feudalism', up: 'musketeer' },
+  crossbow: { name: '석궁병', str: 24, hp: 110, rate: 2.6, hit: 1.65, range: 2, speed: 0.8, sight: 2, cost: 58, tech: 'machinery', up: 'musketeer' },
+  knight: { name: '기사', pack: 5, str: 36, hp: 150, rate: 1.6, hit: 0.95, speed: 1.4, sight: 3, cost: 74, tech: 'steel', res: 'horse', up: 'cavalry' },
+  musketeer: { name: '머스킷병', str: 42, hp: 130, rate: 3, hit: 1.5, speed: 0.8, sight: 2, cost: 86, tech: 'gunpowder', up: 'rifleman' },
+  cannon: { name: '대포', pack: 4, str: 32, hp: 110, rate: 4, hit: 2, range: 2, siege: 3, speed: 0.6, sight: 2, cost: 100, tech: 'gunpowder', res: 'iron', up: 'artillery' },
+  frigate: { name: '범선', pack: 3, hold: 6, str: 40, hp: 240, rate: 2.8, hit: 1.4, range: 2, siege: 1.5, speed: 1.3, sight: 3, cost: 110, tech: 'navigation', dom: 'sea', up: 'battleship' },
+  rifleman: { name: '소총병', str: 58, hp: 140, rate: 2.2, hit: 1.1, speed: 0.85, sight: 2, cost: 130, tech: 'rifling', up: 'infantry' },
+  cavalry: { name: '경기병', pack: 5, str: 55, hp: 160, rate: 1.5, hit: 0.85, speed: 1.5, sight: 3, cost: 135, tech: 'rifling', res: 'horse', up: 'tank' },
+  infantry: { name: '보병', str: 78, hp: 165, rate: 1.4, hit: 0.75, speed: 0.95, sight: 2, cost: 180, tech: 'massarmy', up: 'mech' },
+  artillery: { name: '야포', pack: 4, str: 62, hp: 140, rate: 4.4, hit: 2.2, range: 3, siege: 3, speed: 0.7, sight: 2, cost: 200, tech: 'massarmy', up: 'rocket' },
+  tank: { name: '전차', pack: 5, str: 95, hp: 270, rate: 2.6, hit: 1.4, speed: 1.6, sight: 2, cost: 240, tech: 'combustion', res: 'oil', up: 'mbt' },
+  bomber: { name: '폭격기', pack: 3, str: 80, hp: 160, rate: 4, hit: 2.2, range: 2, siege: 2, speed: 2.6, sight: 4, cost: 250, tech: 'flight', res: 'oil', dom: 'air' },
+  battleship: { name: '전함', pack: 3, hold: 8, str: 95, hp: 520, rate: 4, hit: 2.1, range: 3, siege: 2, speed: 1.4, sight: 3, cost: 270, tech: 'combustion', res: 'coal', dom: 'sea' },
+  mech: { name: '기계화 보병', pack: 5, str: 115, hp: 260, rate: 1.2, hit: 0.7, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
+  rocket: { name: '로켓포', pack: 4, str: 95, hp: 185, rate: 5, hit: 2.8, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
+  mbt: { name: '현대 전차', pack: 5, str: 145, hp: 340, rate: 2.2, hit: 1.3, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
+  missionary: { name: '선교사', str: 0, hp: 50, speed: 1.1, sight: 2, cost: 0, tech: 'ritual', faith: true }, // 신앙으로만 부른다
 };
 export const KINDS = Object.keys(UNITS);
+export const maxHp = kind => UNITS[kind].hp, health = u => u.hp / UNITS[u.kind].hp; // health: 남은 체력의 비율 0~1
+export const might = kind => { const d = UNITS[kind]; return d.str ? d.str * Math.sqrt(d.hp / 100 * d.hit * 2 / d.rate) : 0; }; // 체력과 공격 속도까지 넣은 실제 세기
+export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 : 0; // 유지비: 비싼 유닛일수록 많이 든다
+export const statText = kind => { const d = UNITS[kind]; return `전투력 ${d.str}, 체력 ${d.hp}, ${d.rate}초마다 ${d.hit >= 1.3 ? '강하게 ' : d.hit <= 0.85 ? '약하게 ' : ''}공격${d.range ? `, 사거리 ${d.range}` : ''}`; };
 
 // 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어
 export const BUILDINGS = {
@@ -135,7 +139,7 @@ const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, S
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로
   if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; const w = u.dom === 'sea' ? `바다에서 싸우고 육군 ${u.hold}부대를 태우는 배` : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
-  return `${w}. 전투력 ${u.str}${u.range ? `, 사거리 ${u.range}칸` : ''}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
+  return `${w}. ${u.str ? statText(Object.keys(UNITS).find(k => UNITS[k] === u)) : `체력 ${u.hp}`}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
 }
 export function unlockList(id) {
   const out = [], add = (kind, name, text, pic, res) => out.push({ kind, name, text, pic, res }), from = t => Object.entries(t).filter(([, v]) => v.tech === id);

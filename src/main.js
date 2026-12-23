@@ -6,7 +6,7 @@ import { hostRoom, joinRoom, fixedRoom, cleanCode, cleanName, cleanRoom, VERSION
 import { flagSvg } from './flags.js';
 import { makeNations } from './names.js';
 import { makeRng, hashSeed } from './rng.js';
-import { ERAS, UNITS, TECHS, SPEEDS, LEVELS as SKILL, LEVEL_KEYS, levelOf } from './data.js';
+import { maxHp, ERAS, UNITS, TECHS, SPEEDS, LEVELS as SKILL, LEVEL_KEYS, levelOf } from './data.js';
 import { TERRAIN, RELIEF, FEATURE, RESOURCES, SIZES, TYPES, T, tileYield, edgeKey } from './mapgen.js';
 import { createTutorial, enterStep, goalsOf, nowOf, tutorTick, STEPS } from './tutorial.js';
 import { center, neighbors, distance, SQ3 } from './hex.js';
@@ -270,7 +270,7 @@ function tooltip() {
   if (!G.fog[me][id]) h = '<b>미탐사 지역</b>';
   else {
     const y = tileYield(map, id, G.S[me].era), res = RESOURCES[map.resource[id]], c = G.cities.find(x => x.tile === id && G.known[me].has(x.id)), own = G.owner[id], river = neighbors(map, id).some(n => map.rivers.has(edgeKey(id, n))), us = G.fog[me][id] === 2 ? G.units.filter(u => u.tile === id && (!u.in || u.owner === me)) : [];
-    h = `${c ? `<em>${G.nations[c.owner].name}의 ${c.capital ? '수도' : '도시'} ${esc(c.name)}</em>` : own >= 0 && G.S[me].met.has(own) ? `<em>${G.nations[own].name} 영토</em>` : ''}${us.slice(0, 4).map(u => `<span class="u" style="--c:${G.nations[u.owner].color}">${UNITS[u.kind].name} <small>${G.nations[u.owner].name}, 체력 ${Math.ceil(u.hp)}</small></span>`).join('')}<b>${[TERRAIN[map.terrain[id]].name, RELIEF[map.relief[id]], FEATURE[map.feature[id]].name].filter(Boolean).join(' · ')}</b>${river ? '<small>강가</small>' : ''}${res && res.era <= G.S[me].era ? `<div>${res.icon} ${res.name}</div>` : ''}<div class="y">${icon('food')}${y[0]} ${icon('prod')}${y[1]} ${icon('gold')}${y[2]}</div>${map.relief[id] === 2 ? '<small>지나갈 수 없음</small>' : ''}`;
+    h = `${c ? `<em>${G.nations[c.owner].name}의 ${c.capital ? '수도' : '도시'} ${esc(c.name)}</em>` : own >= 0 && G.S[me].met.has(own) ? `<em>${G.nations[own].name} 영토</em>` : ''}${us.slice(0, 4).map(u => `<span class="u" style="--c:${G.nations[u.owner].color}">${UNITS[u.kind].name} <small>${G.nations[u.owner].name}, 체력 ${Math.ceil(u.hp)}/${maxHp(u.kind)}</small></span>`).join('')}<b>${[TERRAIN[map.terrain[id]].name, RELIEF[map.relief[id]], FEATURE[map.feature[id]].name].filter(Boolean).join(' · ')}</b>${river ? '<small>강가</small>' : ''}${res && res.era <= G.S[me].era ? `<div>${res.icon} ${res.name}</div>` : ''}<div class="y">${icon('food')}${y[0]} ${icon('prod')}${y[1]} ${icon('gold')}${y[2]}</div>${map.relief[id] === 2 ? '<small>지나갈 수 없음</small>' : ''}`;
   }
   put('tip', h); tip.style.transform = `translate(${Math.min(mouse.x + 18, innerWidth - 230)}px,${Math.min(mouse.y + 18, innerHeight - 170)}px)`;
 }
