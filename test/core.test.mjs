@@ -2,7 +2,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import { capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { snapshotFor, applySnapshot } from '../src/sync.js';
-import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
+import { diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { hostile, warProblem, mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { techHtml, TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
@@ -395,3 +395,11 @@ test('항복하면 바로 멸망하고 지도 전체를 관전한다', () => {
   for (const p of [2, 4, 5, 6]) command(G, p, { t: 'giveup' }); run(G, 2); assert.equal(G.over?.p, 7); assert.equal(n, 8);
 });
 test('AI 사이에서 한 나라가 항복해도 게임이 이어진다', () => { const G = createGame(opt('aiquit')); for (let i = 0; i < 260 * SEC; i++) { step(G); runAI(G, () => true); if (i === 120 * SEC) command(G, 0, { t: 'giveup' }); if (i === 180 * SEC) command(G, 1, { t: 'giveup' }); } assert.ok(!G.over); });
+test('협박에 역제안을 보내도 적대적인 사이가 되고, 받아들여지면 풀린다', () => {
+  for (const yes of [false, true]) { const G = world('counter' + yes); G.S[1].rel[0] = 20; assert.equal(command(G, 0, { t: 'offer', to: 1, threat: true, want: { gold: 300 } }), ''); const x = G.offers.at(-1); assert.equal(command(G, 1, { t: 'offer', to: 0, re: x.id, give: { gold: 50 } }), ''); assert.equal(G.offers.length, 1); assert.ok(hostile(G, 0, 1)); assert.equal(warProblem(G, 0, 1), '');
+    assert.equal(command(G, 0, { t: 'answer', id: G.offers[0].id, yes }), ''); assert.equal(hostile(G, 0, 1), !yes); }
+});
+test('보호국의 외교 화면 위쪽에 독립 지원 요청이 보인다', () => {
+  const G = world('pleaui'), html = p => diplomacyHtml(G, p, [], '', null); assert.doesNotMatch(html(1), /독립 지원 요청/); for (const k of ['protect', 'colony']) { bind(G, 0, 1, k); assert.match(html(1), /class="pleas"><button data-do/); assert.ok(html(1).indexOf('class="pleas"') < html(1).indexOf('국가 순위')); }
+});
+test('가이드는 다음에 할 기술 2개만 추천한다', () => { const G = createGame(opt('two')); assert.equal(techHtml(G, 0, '', false, 'science').match(/class="rec"/g).length, 2); });

@@ -79,7 +79,7 @@ function moveTick(G) { // 1초에 한 번
     if (G.tick < s.move.end) return; const old = capOf(G, p); if (old) old.capital = false; c.capital = true; s.move = null; s.moveAt = G.tick + MOVE_WAIT * SEC; for (const x of citiesOf(G, p)) recalc(G, x); G.cityRev++; sayAll(G, `${G.nations[p].name}, ${c.name}(으)로 천도`);
   });
 }
-export const POP_KEEP = 0.15, B_KEEP = 0.05, buildKeep = n => B_KEEP * n * (n + 1), cityKeep = c => ({ pop: c.pop * POP_KEEP, b: isCap(c) ? 0 : buildKeep(c.b.length), sum: c.pop * POP_KEEP + (isCap(c) ? 0 : buildKeep(c.b.length)) }); // 수도의 건물은 유지비가 없다
+export const POP_KEEP = 0.225, B_KEEP = 0.075, buildKeep = n => B_KEEP * n * (n + 1), cityKeep = c => ({ pop: c.pop * POP_KEEP, b: isCap(c) ? 0 : buildKeep(c.b.length), sum: c.pop * POP_KEEP + (isCap(c) ? 0 : buildKeep(c.b.length)) }); // 수도의 건물은 유지비가 없다
 export function remod(G, p) { const s = G.S[p], fx = {}; for (const src of [GOVS[s.gov].fx, ...Object.values(s.pol).map(k => POLICIES[k].fx), ...(G.religions[s.r]?.b ?? []).flatMap(k => [BELIEFS[k].fx, BELIEFS[k].bad]), s.feast ? { prod: 0.15, growth: 0.3, cul: 0.15 } : {}, s.rise ? { atk: 0.25, army: 0.2 } : {}, s.tie === 'protect' ? { wall: 0.2 } : {}]) for (const k in src) fx[k] = (fx[k] ?? 0) + src[k]; s.fx = fx; }
 const fx = (G, p, k) => 1 + (G.S[p].fx[k] ?? 0);
 export const popCap = c => 7 + c.b.reduce((s, b) => s + (BUILDINGS[b].cap ?? 0), 0);
