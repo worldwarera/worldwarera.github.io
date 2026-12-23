@@ -50,11 +50,13 @@ test('조건이 안 되면 뒤 시대의 기술, 유닛, 정치를 쓸 수 없�
   assert.equal(s.era, 7);
 });
 test('표에 빈 곳이 없다', () => { for (const t of TECHS) { assert.ok(unlockList(t.id).length, t.id); for (const u of unlockList(t.id)) assert.ok(u.text && !/undefined/.test(u.text), t.id + u.name); for (const r of t.req) assert.ok(TECH[r].era <= t.era, t.id); } for (const T of [UNITS, BUILDINGS, GOVS, POLICIES]) for (const k in T) if (T[k].tech) assert.ok(TECH[T[k].tech], k); for (const k in UNITS) if (UNITS[k].up) assert.ok(UNITS[UNITS[k].up]); });
+const war = (G, a, b) => { G.S[b].rel[a] = -50; return command(G, a, { t: 'war', to: b }); }; // 적대적인 사이로 만들고 전쟁을 선포한다
+const link = (G, a, b) => { const c = G.cities.find(c => c.owner === a), t = G.cities.find(c => c.owner === b).territory.flatMap(t => neighbors(G.map, t)).find(t => G.owner[t] < 0); c.territory.push(t); G.owner[t] = a; }; // 국경을 맞댄다
 const pair = seed => { const G = createGame(opt(seed)); G.S[0].met.add(1); G.S[1].met.add(0); return G; };
 test('전쟁을 선포해야 싸우고 도시를 빼앗는다', () => {
   const G = pair('war'), c = G.cities[1], army = G.units.filter(u => u.owner === 0 && u.kind === 'warrior'); grant(G, 0, 7); for (let i = 0; i < 4; i++) G.units.push({ id: 9000 + i, kind: 'mbt', owner: 0, tile: neighbors(G.map, c.tile).find(t => isPassable(G.map, t)), path: [], progress: 0, hp: 100, cd: 0, last: -9999 });
   updateFog(G, 0); run(G, 5); assert.equal(c.hp, 260); assert.notEqual(command(G, 0, { t: 'move', units: [9000], to: c.tile }), '');
-  assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); assert.ok(atWar(G, 1, 0)); run(G, 40); assert.equal(c.owner, 0); assert.equal(G.S[1].alive, false); assert.ok(!G.over);
+  assert.equal(war(G, 0, 1), ''); assert.ok(atWar(G, 1, 0)); run(G, 40); assert.equal(c.owner, 0); assert.equal(G.S[1].alive, false); assert.ok(!G.over);
 });
 test('정복, 과학, 문화 승리', () => {
   let G = pair('w1'); G.S[2].cul = CULTURE_GOAL; run(G, 2); assert.deepEqual(G.over, { p: 2, how: 'culture' });
@@ -62,8 +64,8 @@ test('정복, 과학, 문화 승리', () => {
   G = pair('w3'); grant(G, 0, 8); G.S[0].era = 7; for (const k of ['moon']) assert.notEqual(buildProblem(G, G.cities[0], 'p:' + k), ''); for (const k of ['satellite', 'moon', 'colony']) { assert.equal(command(G, 0, { t: 'build', city: G.cities[0].id, item: 'p:' + k }), ''); G.cities[0].progress = 1e6; run(G, 0.2); } assert.deepEqual(G.over, { p: 0, how: 'science' });
 });
 test('평화와 교역은 둘 다 원해야 이루어진다', () => {
-  const G = pair('dip'); for (const p of [0, 1]) G.S[p].techs.add('writing'); assert.equal(command(G, 0, { t: 'trade', to: 1 }), ''); assert.equal(G.S[0].trade.size, 0); assert.equal(command(G, 1, { t: 'trade', to: 0 }), ''); assert.ok(G.S[0].trade.has(1));
-  command(G, 0, { t: 'war', to: 1 }); assert.equal(G.S[0].trade.size, 0); command(G, 1, { t: 'peace', to: 0 }); assert.ok(atWar(G, 0, 1)); command(G, 0, { t: 'peace', to: 1 }); assert.ok(!atWar(G, 0, 1));
+  const G = pair('dip'); for (const p of [0, 1]) G.S[p].techs.add('writing'); link(G, 0, 1); assert.equal(command(G, 0, { t: 'trade', to: 1 }), ''); assert.equal(G.S[0].trade.size, 0); assert.equal(command(G, 1, { t: 'trade', to: 0 }), ''); assert.ok(G.S[0].trade.has(1));
+  war(G, 0, 1); assert.equal(G.S[0].trade.size, 0); command(G, 1, { t: 'peace', to: 0 }); assert.ok(atWar(G, 0, 1)); command(G, 0, { t: 'peace', to: 1 }); assert.ok(!atWar(G, 0, 1));
 });
 test('AI만으로 10분: 도시를 넓히고 시대가 오르고 서로 만난다', () => {
   const G = createGame(opt('ai1', 10)); let worst = 0; for (let i = 0; i < 20 * 600; i++) { const t = performance.now(); step(G); runAI(G, () => true); worst = Math.max(worst, performance.now() - t); }
@@ -90,7 +92,7 @@ test('튜토리얼은 순서대로 하면 끝까지 간다', () => {
   const T = createTutorial(), { G } = T, cam = { tx: 0, tz: 0, tdist: 15 }, x = { sel: [], city: 0, panel: '', cam }, me = f => G.units.filter(u => u.owner === 0 && f(u)), c = G.cities[0], ok = cmd => assert.equal(command(G, 0, cmd), '', JSON.stringify(cmd));
   const act = { '화면 움직이기': () => Object.assign(cam, { tx: 5, tdist: 20 }), '정찰병 보내기': () => { const s = me(u => u.kind === 'scout')[0]; x.sel = [s.id]; const to = G.fog[0].findIndex((f, i) => f && isPassable(G.map, i) && distance(G.map, i, s.tile) === 3); ok({ t: 'move', units: x.sel, to }); }, '첫 기술 연구하기': () => ok({ t: 'research', tech: 'fire' }), '개척자 만들기': () => ok({ t: 'build', city: c.id, item: 'u:settler' }),
     '두 번째 도시 세우기': () => { const s = me(u => u.kind === 'settler')[0]; ok({ t: 'move', units: [s.id], to: T.spot }); for (let i = 0; i < 1200 && s.tile !== T.spot; i++) step(G); ok({ t: 'found', unit: s.id }); }, '건물 짓기와 금 쓰기': () => { ok({ t: 'build', city: c.id, item: 'b:monument' }); ok({ t: 'buy', city: c.id }); }, '다음 시대로 가기': () => ok({ t: 'research', tech: TECHS.find(t => !techProblem(G, 0, t.id)).id }), '정치 제도 바꾸기': () => ok({ t: 'gov', id: 'chiefdom' }),
-    '종교 만들기': () => ok({ t: 'religion', id: 'harvest' }), '교역로 열기': () => ok({ t: 'offer', to: 1, pact: ['route'] }), '내 국가 살펴보기': () => { x.panel = 'mine'; goalsOf(T, x); x.panel = 'nat'; }, '받은 제안에 답하기': () => { step(G); tutorTick(T); const x = G.offers.find(x => x.to === 0); assert.ok(x); ok({ t: 'answer', id: x.id, yes: true }); }, '선교사 보내기': () => { ok({ t: 'missionary', city: G.cities.find(c => c.owner === 0).id }); ok({ t: 'move', unit: me(u => u.kind === 'missionary')[0].id, to: G.cities.find(c => c.id === T.foeCity).tile }); }, '군대 한꺼번에 고르기': () => { x.sel = me(u => u.kind === 'spearman').map(u => u.id); }, '전쟁 선포하기': () => ok({ t: 'war', to: 1 }), '도시 빼앗기': () => ok({ t: 'move', units: x.sel, to: G.cities.find(c => c.id === T.foeCity).tile }), '평화 맺기': () => ok({ t: 'peace', to: 1 }), '이기는 방법 네 가지': () => { x.panel = 'win'; } };
+    '종교 만들기': () => ok({ t: 'religion', id: 'harvest' }), '교역로 열기': () => ok({ t: 'offer', to: 1, pact: ['route'] }), '내 국가 살펴보기': () => { x.panel = 'mine'; goalsOf(T, x); x.panel = 'nat'; }, '받은 제안에 답하기': () => { step(G); tutorTick(T); const x = G.offers.find(x => x.to === 0); assert.ok(x); ok({ t: 'answer', id: x.id, yes: true }); }, '선교사 보내기': () => { ok({ t: 'missionary', city: G.cities.find(c => c.owner === 0).id }); ok({ t: 'move', unit: me(u => u.kind === 'missionary')[0].id, to: G.cities.find(c => c.id === T.foeCity).tile }); }, '군대 한꺼번에 고르기': () => { x.sel = me(u => u.kind === 'spearman').map(u => u.id); }, '전쟁 선포하기': () => { assert.notEqual(command(G, 0, { t: 'war', to: 1 }), ''); ok({ t: 'denounce', to: 1 }); ok({ t: 'war', to: 1 }); }, '도시 빼앗기': () => ok({ t: 'move', units: x.sel, to: G.cities.find(c => c.id === T.foeCity).tile }), '평화 맺기': () => ok({ t: 'peace', to: 1 }), '이기는 방법 네 가지': () => { x.panel = 'win'; } };
   STEPS.forEach((s, i) => { enterStep(T, i, x); assert.ok(s.text(T, G, x).length); if (!s.goals) return; assert.ok(!goalsOf(T, x).every(g => g[1]), s.title + ' 시작부터 끝나 있음'); act[s.title](); let n = 0; while (!goalsOf(T, x).every(g => g[1]) && n++ < 20 * 60) { step(G); tutorTick(T); } console.log(s.title, (n / 20).toFixed(0) + '초'); assert.ok(n < 20 * 60, s.title); });
 });
 test('튜토리얼은 모두 건너뛰어도 막히지 않는다', () => { const T = createTutorial(), x = { sel: [], city: 0, panel: '', cam: { tx: 0, tz: 0, tdist: 9 } }; STEPS.forEach((s, i) => { enterStep(T, i, x); for (let k = 0; k < 40; k++) { step(T.G); tutorTick(T); goalsOf(T, x); s.mark?.(T, T.G, x); s.text(T, T.G, x); s.text(T, T.G, { ...x, touch: true }); } }); assert.ok(!T.G.over); });
@@ -108,7 +110,7 @@ test('종교: 믿는 도시는 선교사 하나로 바뀌지 않고, 성지는 �
   assert.notEqual(send(holy), ''); const o = G.cities[2]; o.f = [0, 100]; run(G, 6); assert.equal(o.r, 1); assert.equal(command(G, 2, { t: 'creed', r: 1 }), ''); assert.notEqual(command(G, 2, { t: 'creed', r: -1 }), ''); assert.equal(send(o), ''); run(G, 25); assert.equal(o.r, 1); assert.ok(o.f[0] > 10 && o.f[0] < 50); assert.equal(holy.r, 1);
 });
 test('평화 협상: 조건을 고르면 그 조건대로 끝난다', () => {
-  const G = pair('truce'); for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 300; } assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); run(G, 60); const plan = k => peacePlan(G, 0, newDeal(G, 0, 1), k); assert.deepEqual(plan('protect').pact, ['peace', 'protect']); assert.ok(plan('take').want.gold > 0); const { to, ...x } = plan('submit');
+  const G = pair('truce'); for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 300; } assert.equal(war(G, 0, 1), ''); run(G, 60); const plan = k => peacePlan(G, 0, newDeal(G, 0, 1), k); assert.deepEqual(plan('protect').pact, ['peace', 'protect']); assert.ok(plan('take').want.gold > 0); const { to, ...x } = plan('submit');
   assert.equal(command(G, 0, { t: 'offer', to, ...x }), ''); const o = G.offers.at(-1), html = askHtml(G, 1, false); for (const w of ['항복', '15%', '독립심', '도시와 유닛']) assert.ok(html.includes(w), w); assert.ok(peaceTerms(G, o, 0).join().includes('우리가')); assert.equal(command(G, 1, { t: 'answer', id: o.id, yes: true }), ''); assert.ok(!atWar(G, 0, 1)); assert.equal(G.S[0].lord, 1);
 });
 test('동맹은 세 나라까지', () => {
@@ -142,10 +144,10 @@ test('섬이 있는 맵: 큰 땅은 바다로 나뉘고 작은 섬이 여럿이�
 });
 test('동맹, 보호국, 식민지, 독립', () => {
   const G = createGame(opt('ties')); G.S.forEach((s, i) => { grant(G, i, 5); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); const deal = (a, b, pact, more = {}) => { assert.equal(command(G, a, { t: 'offer', to: b, pact, ...more }), ''); assert.equal(command(G, b, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); };
-  deal(0, 1, ['ally']); assert.notEqual(command(G, 0, { t: 'war', to: 1 }), ''); assert.equal(command(G, 2, { t: 'war', to: 1 }), ''); assert.ok(atWar(G, 0, 2)); // 동맹은 함께 싸운다
-  command(G, 1, { t: 'peace', to: 2 }); command(G, 2, { t: 'peace', to: 1 }); assert.ok(atWar(G, 1, 2)); assert.equal(command(G, 0, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.ok(!atWar(G, 1, 2)); assert.ok(!atWar(G, 0, 2)); run(G, 91); assert.equal(command(G, 0, { t: 'war', to: 2 }), ''); deal(0, 2, ['peace', 'protect']); assert.equal(G.S[2].lord, 0); assert.notEqual(command(G, 2, { t: 'war', to: 3 }), '');
+  deal(0, 1, ['ally']); assert.notEqual(war(G, 0, 1), ''); assert.equal(war(G, 2, 1), ''); assert.ok(atWar(G, 0, 2)); // 동맹은 함께 싸운다
+  command(G, 1, { t: 'peace', to: 2 }); command(G, 2, { t: 'peace', to: 1 }); assert.ok(atWar(G, 1, 2)); assert.equal(command(G, 0, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.ok(!atWar(G, 1, 2)); assert.ok(!atWar(G, 0, 2)); run(G, 91); assert.equal(war(G, 0, 2), ''); deal(0, 2, ['peace', 'protect']); assert.equal(G.S[2].lord, 0); assert.notEqual(war(G, 2, 3), '');
   const g = G.S[0].gold; run(G, 5); assert.ok(G.S[0].gold > g); for (let i = 0; i < 8; i++) G.units.push({ ...G.units[1], id: G.nextId++, owner: 0, kind: 'rifleman', path: [] }); assert.equal(command(G, 0, { t: 'colonize', to: 2 }), ''); assert.equal(G.S[2].tie, 'colony');
-  assert.equal(command(G, 3, { t: 'war', to: 2 }), ''); assert.ok(atWar(G, 0, 3)); assert.notEqual(command(G, 2, { t: 'independ' }), ''); G.S[2].unrest = 80; assert.equal(command(G, 2, { t: 'independ' }), ''); assert.equal(G.S[2].lord, -1); assert.ok(atWar(G, 0, 2));
+  assert.equal(war(G, 3, 2), ''); assert.ok(atWar(G, 0, 3)); assert.notEqual(command(G, 2, { t: 'independ' }), ''); G.S[2].unrest = 80; assert.equal(command(G, 2, { t: 'independ' }), ''); assert.equal(G.S[2].lord, -1); assert.ok(atWar(G, 0, 2));
   // 멸망한 국가의 도시를 되돌려 식민지로
   const c = G.cities[4]; G.S[4].alive = false; c.owner = 0; for (const t of c.territory) G.owner[t] = 0; assert.equal(command(G, 0, { t: 'restore', city: c.id }), ''); assert.ok(G.S[4].alive); assert.equal(c.owner, 4); assert.equal(G.S[4].lord, 0);
 });
@@ -167,7 +169,7 @@ test('잠긴 기술을 고르면 필요한 기술부터 차례로 연구한다',
   assert.equal(command(G, 0, { t: 'research', tech: far.id }), ''); for (const t of path) { assert.equal(s.research, t); s.sci = 1e9; run(G, 1); assert.ok(s.techs.has(t)); s.sci = 0; } assert.ok(!s.goal); assert.notEqual(command(G, 0, { t: 'research', tech: TECHS.find(t => t.era === 7).id }), '');
 });
 test('조건 없는 평화는 점령지를 돌려주고, 영토 할양은 그대로 둔다', () => {
-  for (const back of [true, false]) { const G = createGame(opt('back')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); command(G, 0, { t: 'war', to: 1 }); const home = G.cities.find(c => c.owner === 1), c = { ...structuredClone({ ...home, y: undefined }), id: 9999, capital: false, tile: home.territory[1], territory: [home.territory[1]], y: { ...home.y } }; home.territory = home.territory.filter(t => t !== c.tile); G.cities.push(c); run(G, 0.1); transferCity(G, c, 0); c.was = 1; assert.equal(occupied(G, 0, 1).length, 1);
+  for (const back of [true, false]) { const G = createGame(opt('back')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); war(G, 0, 1); const home = G.cities.find(c => c.owner === 1), c = { ...structuredClone({ ...home, y: undefined }), id: 9999, capital: false, tile: home.territory[1], territory: [home.territory[1]], y: { ...home.y } }; home.territory = home.territory.filter(t => t !== c.tile); G.cities.push(c); run(G, 0.1); transferCity(G, c, 0); c.was = 1; assert.equal(occupied(G, 0, 1).length, 1);
     assert.match(peaceTerms(G, { from: 0, to: 1, pact: back ? ['peace'] : ['peace', 'cede'] }, 0).join(), back ? /돌려줍니다/ : /할양/); assert.equal(command(G, 0, { t: 'offer', to: 1, pact: back ? ['peace'] : ['peace', 'cede'] }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.equal(c.owner, back ? 1 : 0); assert.equal(c.was, undefined); assert.ok(!atWar(G, 0, 1)); }
 });
 test('식민지는 이름, 색, 국기가 바뀌고 독립하면 돌아온다. 속한 국가도 활동할 수 있다', () => {
@@ -176,8 +178,8 @@ test('식민지는 이름, 색, 국기가 바뀌고 독립하면 돌아온다. �
   assert.equal(command(G, 1, { t: 'offer', to: 0, pact: ['raise'] }), ''); assert.equal(command(G, 0, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.equal(G.S[1].tie, 'protect'); assert.equal(n.name, was.name); setFree(G, 1); assert.equal(n.color, was.color); assert.ok(!n.canton);
 });
 test('전쟁, 시대, 외교 반응은 따로 알린다', () => {
-  const G = createGame(opt('news')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); G.events.forEach(e => e.length = 0); command(G, 0, { t: 'war', to: 1 }); for (const p of [0, 1]) assert.ok(G.events[p].some(e => e.k === 'war')); assert.ok(!G.events[2].some(e => e.k === 'war'));
-  command(G, 2, { t: 'offer', to: 3, pact: ['route'] }); command(G, 3, { t: 'answer', id: G.offers.at(-1).id }); const r = G.events[2].find(e => e.k === 'react'); assert.equal(r.mood, 'no'); assert.equal(r.o, 3); assert.ok(r.about);
+  const G = createGame(opt('news')); G.S.forEach((s, i) => { grant(G, i, 4); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); G.events.forEach(e => e.length = 0); war(G, 0, 1); for (const p of [0, 1]) assert.ok(G.events[p].some(e => e.k === 'war')); assert.ok(!G.events[2].some(e => e.k === 'war'));
+  link(G, 2, 3); command(G, 2, { t: 'offer', to: 3, pact: ['route'] }); command(G, 3, { t: 'answer', id: G.offers.at(-1).id }); const r = G.events[2].find(e => e.k === 'react'); assert.equal(r.mood, 'no'); assert.equal(r.o, 3); assert.ok(r.about);
 });
 test('도시 자동 생산: 유닛만 1대 1로, 도시마다 켜고 끈다. 건물은 자동으로 짓지 않는다', () => {
   const G = createGame(opt('auto')), c = G.cities[0]; G.S.forEach((s, i) => grant(G, i, 2)); G.S[0].gold = 1e6; const made = k => G.units.filter(u => u.owner === 0 && u.kind === k).length, w0 = made('spearman'), a0 = made('archer');
@@ -210,13 +212,13 @@ test('동맹 유효기한: 정한 때에 끝나고, 연장할 수 있다', () =>
   const ally = (a, b, aterm) => { const why = command(G, a, { t: 'offer', to: b, pact: ['ally'], aterm }); return why || command(G, b, { t: 'answer', id: G.offers.at(-1).id, yes: true }); };
   assert.equal(ally(0, 1, 300), ''); assert.equal(G.S[1].allyEnd[0], G.tick + 300 * 20); run(G, 60); assert.equal(ally(0, 1, 600), ''); assert.notEqual(ally(0, 1, 300), '');
   const end = G.S[0].allyEnd[1]; assert.ok(end > G.tick + 200 * 20); const rel = G.S[1].rel[0]; G.S[0].allyEnd[1] = G.S[1].allyEnd[0] = G.tick + 30 * 20; run(G, 5); assert.ok(G.S[0].ally.has(1)); assert.ok(G.events[0].some(t => String(t).includes('1분 뒤')));
-  run(G, 30); assert.ok(!G.S[0].ally.has(1) && !G.S[1].ally.has(0)); assert.ok(G.S[1].rel[0] > rel - 25); assert.notEqual(command(G, 0, { t: 'war', to: 1 }), '');
+  run(G, 30); assert.ok(!G.S[0].ally.has(1) && !G.S[1].ally.has(0)); assert.ok(G.S[1].rel[0] > rel - 25); assert.notEqual(war(G, 0, 1), '');
   G.S[0].allyEnd = {}; run(G, 91); assert.equal(ally(0, 1, -1), ''); assert.equal(G.S[0].allyEnd[1], G.tick + 600 * 20); // 기한 없는 동맹은 없다
 });
 
 test('점령지: 전쟁이 끝날 때까지 유닛은 못 만들고 건물은 짓는다', () => {
   for (const gone of [false, true]) {
-    const G = createGame(opt('held')); G.S.forEach((s, i) => { grant(G, i, 4); s.faith = 5000; G.S.forEach((_, j) => i !== j && s.met.add(j)); }); command(G, 0, { t: 'war', to: 1 }); const c = G.cities.find(c => c.owner === 1); if (!gone) { const x = G.cities.find(c => c.owner === 2); x.owner = 1; }
+    const G = createGame(opt('held')); G.S.forEach((s, i) => { grant(G, i, 4); s.faith = 5000; G.S.forEach((_, j) => i !== j && s.met.add(j)); }); war(G, 0, 1); const c = G.cities.find(c => c.owner === 1); if (!gone) { const x = G.cities.find(c => c.owner === 2); x.owner = 1; }
     transferCity(G, c, 0); c.was = 1; c.pop = 5; run(G, 2); assert.equal(c.was, 1); for (const k of ['warrior', 'settler', 'scout']) assert.match(command(G, 0, { t: 'build', city: c.id, item: 'u:' + k }), /점령지/);
     c.r = 0; c.b = ['shrine']; assert.match(command(G, 0, { t: 'missionary', city: c.id }), /점령지/); c.r = -1; assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'b:monument' }), ''); c.queue = []; command(G, 0, { t: 'auto', city: c.id, kind: 'warrior', on: true }); run(G, 1); assert.equal(c.queue.length, 0);
     if (gone) G.S[1].alive = false; else { assert.equal(command(G, 0, { t: 'offer', to: 1, pact: ['peace', 'cede'] }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); }
@@ -250,7 +252,7 @@ test('같은 유닛은 한 칸에 뭉쳐 다니고, 도시를 칠 때도 흩어�
   const heaps = () => { const m = new Map(); for (const u of G.units.filter(u => u.owner === 0 && !G.cityAt.get(u.tile))) m.set(u.tile, [...(m.get(u.tile) ?? []), u.kind]); return [...m.values()]; }, clean = () => heaps().every(l => new Set(l).size === 1 && l.length <= (UNITS[l[0]].pack ?? 10));
   assert.equal(command(G, 0, { t: 'move', units: all.map(u => u.id), to: base }), ''); run(G, 30); assert.ok(clean()); assert.deepEqual(heaps().filter(l => l[0] === 'tank').map(l => l.length).sort(), [2, 5]); assert.equal(heaps().filter(l => l[0] === 'artillery').length, 1);
   const men = [0, 1, 2, 3].map(() => addUnit(G, 'rifleman', 0, guns[0].tile)), full = tanks.find(u => tanks.filter(x => x.tile === u.tile).length === 5).tile; run(G, 15); assert.ok(clean()); assert.equal(command(G, 0, { t: 'move', units: men.map(u => u.id), to: full }), ''); run(G, 20); assert.ok(clean()); assert.ok(men.every(u => u.tile === men[0].tile && u.tile !== full && distance(map, u.tile, full) <= 2)); assert.equal(tanks.filter(u => u.tile === full).length, 5); // 전차 부대가 있는 칸에 소총병은 겹쳐 서지 못한다
-  assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); G.known[0].add(foe.id); foe.b.push('walls'); assert.equal(command(G, 0, { t: 'move', units: all.map(u => u.id), to: foe.tile }), ''); let fought = 0;
+  assert.equal(war(G, 0, 1), ''); G.known[0].add(foe.id); foe.b.push('walls'); assert.equal(command(G, 0, { t: 'move', units: all.map(u => u.id), to: foe.tile }), ''); let fought = 0;
   for (let i = 0; i < 90 * SEC && foe.owner === 1; i++) { foe.hp = Math.max(foe.hp, i < 45 * SEC ? 120 : 0); step(G); for (const u of G.units) if (u.owner === 0) u.hp = 100; const near = tanks.filter(u => u.last === G.tick && distance(map, u.tile, foe.tile) === 1); if (near.length) { fought++; assert.ok(new Set(tanks.filter(u => distance(map, u.tile, foe.tile) === 1 && !u.progress).map(u => u.tile)).size <= 2); } }
   assert.ok(fought > 0); assert.equal(foe.owner, 0); run(G, 10); assert.ok(clean()); assert.ok(G.units.filter(u => u.owner === 0 && u.tile === foe.tile).length > 1);
 });
@@ -288,7 +290,7 @@ test('여러 부대가 함께 가도 한 칸에 정한 수보다 많이 쌓이�
   for (let i = 0; i < 100 * SEC; i++) { step(G); const n = new Map(); for (const u of l) if (!G.cityAt.get(u.tile)) n.set(u.tile, (n.get(u.tile) ?? 0) + 1); if (Math.max(0, ...n.values()) > packOf('cavalry') * 2) long++; } assert.ok(long < SEC, '넘친 시간 ' + long); const end = new Map(); for (const u of l) end.set(u.tile, (end.get(u.tile) ?? 0) + 1); assert.ok([...end].every(([t, n]) => t === c.tile || n <= packOf('cavalry')));
 });
 test('평화 협상은 동맹이 모두 동의해야 이루어지고, 보호국과 식민지는 종주국을 따른다', () => {
-  const start = () => { const G = createGame(opt('bloc')); G.S.forEach((s, i) => { grant(G, i, 5); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); bind(G, 1, 3, 'protect'); bind(G, 0, 4, 'colony'); for (const [a, b] of [[1, 2], [0, 5]]) { G.S[a].ally.add(b); G.S[b].ally.add(a); G.S[a].allyEnd[b] = G.S[b].allyEnd[a] = 1e12; } assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); assert.equal(command(G, 5, { t: 'war', to: 2 }), ''); return G; };
+  const start = () => { const G = createGame(opt('bloc')); G.S.forEach((s, i) => { grant(G, i, 5); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); bind(G, 1, 3, 'protect'); bind(G, 0, 4, 'colony'); for (const [a, b] of [[1, 2], [0, 5]]) { G.S[a].ally.add(b); G.S[b].ally.add(a); G.S[a].allyEnd[b] = G.S[b].allyEnd[a] = 1e12; } assert.equal(war(G, 0, 1), ''); assert.equal(war(G, 5, 2), ''); return G; };
   let G = start(); for (const [a, b] of [[0, 1], [0, 2], [0, 3], [4, 1], [4, 2], [5, 2], [5, 1]]) assert.ok(atWar(G, a, b), a + ' ' + b);
   assert.notEqual(command(G, 3, { t: 'offer', to: 0, pact: ['peace'] }), ''); assert.equal(command(G, 0, { t: 'offer', to: 1, pact: ['peace'] }), ''); let x = G.offers.at(-1); assert.deepEqual([...x.need].sort(), [1, 2, 5]); assert.equal(mailOf(G, 3).length, 0); assert.equal(mailOf(G, 2).length, 1); assert.match(askHtml(G, 2, false), /동의/); assert.ok(snapshotFor(G, 5, {}).d[0].some(o => o.id === x.id));
   for (const p of [1, 5]) assert.equal(command(G, p, { t: 'answer', id: x.id, yes: true }), ''); assert.ok(atWar(G, 0, 1)); assert.equal(mailOf(G, 1).length, 0); assert.equal(command(G, 2, { t: 'answer', id: x.id, yes: true }), ''); assert.ok(G.S.every(s => !s.war.size));
@@ -303,7 +305,7 @@ test('핑은 동맹국, 종주국, 보호국, 식민지에게만 보인다', () 
 
 const world = seed => { const G = createGame(opt(seed)); G.S.forEach((s, i) => { grant(G, i, 5); Object.assign(s, { gold: 2000, sci: 0 }); G.S.forEach((_, j) => i !== j && s.met.add(j)); }); return G; }, agree = (G, a, b, d) => command(G, a, { t: 'offer', to: b, ...d }) || command(G, b, { t: 'answer', id: G.offers.at(-1).id, yes: true });
 test('평화 협상: 할양과 식민지는 따로 정하고 함께 요구할 수 있다. 할양이 없으면 땅은 돌아간다', () => {
-  for (const cede of [true, false]) { const G = world('cede'); command(G, 0, { t: 'war', to: 1 }); const home = G.cities.find(c => c.owner === 1), c = { ...home, at: {}, y: { ...home.y }, id: 9999, capital: false, tile: home.territory[1], territory: [home.territory[1]], b: [], queue: [] }; home.territory = home.territory.filter(t => t !== c.tile); G.cities.push(c); run(G, 0.1); transferCity(G, c, 0); c.was = 1;
+  for (const cede of [true, false]) { const G = world('cede'); war(G, 0, 1); const home = G.cities.find(c => c.owner === 1), c = { ...home, at: {}, y: { ...home.y }, id: 9999, capital: false, tile: home.territory[1], territory: [home.territory[1]], b: [], queue: [] }; home.territory = home.territory.filter(t => t !== c.tile); G.cities.push(c); run(G, 0.1); transferCity(G, c, 0); c.was = 1;
     assert.equal(agree(G, 0, 1, { pact: ['peace', 'colony', ...(cede ? ['cede'] : [])] }), ''); assert.equal(c.owner, cede ? 0 : 1); assert.equal(G.S[1].lord, 0); assert.equal(G.S[1].tie, 'colony'); assert.ok(!atWar(G, 0, 1)); }
   const G = world('cede'); assert.notEqual(command(G, 0, { t: 'offer', to: 1, pact: ['colony'] }), ''); assert.notEqual(command(G, 0, { t: 'offer', to: 1, pact: ['cede'] }), '');
 });
@@ -346,4 +348,20 @@ test('모든 교리에는 좋은 점과 대가가 함께 있다', () => {
 test('성벽과 요새는 칸을 고르지 않고 도시에 바로 짓는다', () => {
   const G = world('ring'), c = G.cities[0]; grant(G, 0, 7); G.S[0].techs.add('massarmy'); const before = JSON.stringify(c.at); assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'b:walls' }), ''); assert.equal(JSON.stringify(c.at), before); G.S[0].gold = 9999; const str = cityMax(c); assert.equal(command(G, 0, { t: 'buy', city: c.id }), ''); run(G, 2); assert.ok(c.b.includes('walls')); assert.ok(cityMax(c) > str); assert.equal(c.at.walls, undefined);
   c.territory = [c.tile]; assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'b:bunker' }), ''); assert.match(cityHtml(G, 0, c), /지은 건물/); // 빈 칸이 없어도 된다
+});
+test('전쟁은 적대적인 사이에서만 선포하고, 비난하면 사이가 나빠진다', () => {
+  const G = world('mood'); G.S[1].rel[0] = G.S[0].rel[1] = 10; assert.match(command(G, 0, { t: 'war', to: 1 }), /적대적/); assert.equal(command(G, 0, { t: 'denounce', to: 1 }), ''); assert.ok(G.S[1].rel[0] <= -15); assert.notEqual(command(G, 0, { t: 'denounce', to: 1 }), ''); assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); assert.ok(atWar(G, 0, 1));
+  G.S[2].rel[0] = 60; assert.equal(command(G, 0, { t: 'offer', to: 2, threat: true, want: { gold: 500 } }), ''); command(G, 2, { t: 'answer', id: G.offers.at(-1).id, yes: false }); assert.equal(command(G, 0, { t: 'war', to: 2 }), ''); // 거절당한 협박은 바로 적대적이 된다
+});
+test('교역로는 국경을 맞대거나 배가 닿은 국가와만 연다', () => {
+  const G = world('sea'), offer = (a, b) => command(G, a, { t: 'offer', to: b, pact: ['route'] }); assert.match(offer(0, 1), /국경/); const c = G.cities.find(c => c.owner === 1), sea = G.map.terrain.findIndex((_, t) => isWater(G.map, t) && G.owner[t] < 0); assert.ok(sea >= 0); G.owner[sea] = 1; c.territory.push(sea);
+  const ship = addUnit(G, 'galley', 0, neighbors(G.map, sea).find(t => isWater(G.map, t)) ?? sea); indexUnits(G); assert.equal(offer(0, 1), ''); G.offers = []; ship.hp = 0; assert.notEqual(offer(0, 1), ''); link(G, 0, 1); assert.equal(offer(0, 1), '');
+});
+const dock = (G, n, not) => isWater(G.map, n) && neighbors(G.map, n).some(x => x !== not && isPassable(G.map, x) && G.owner[x] < 0); // 배를 대고 내릴 땅이 있는 바다
+test('배는 선교사를 태우고, 평화로운 다른 나라 도시 옆에 내려 전도한다', () => {
+  for (const kind of ['galley', 'frigate', 'battleship']) {
+    const G = world('monk'); G.S[0].faith = 5000; assert.equal(command(G, 0, { t: 'religion', id: 'zeal' }), ''); const city = G.cities.find(c => c.owner === 1), shore = G.map.terrain.map((_, t) => t).filter(t => isPassable(G.map, t) && G.owner[t] < 0 && !G.cityAt.has(t) && neighbors(G.map, t).some(n => dock(G, n, t)) && distance(G.map, t, city.tile) > 2)[0], sea = neighbors(G.map, shore).find(n => dock(G, n, shore)); G.map.terrain[sea] = 1;
+    G.cityAt.delete(city.tile); city.tile = shore; G.cityAt.set(shore, city); G.known[0].add(city.id); G.units = []; const ship = addUnit(G, kind, 0, sea), monk = addUnit(G, 'missionary', 0, sea), man = addUnit(G, 'warrior', 0, sea); monk.n = 3; monk.r = 0; monk.in = man.in = ship.id; indexUnits(G); updateFog(G, 0); const before = city.f[0] ?? 0;
+    const why = command(G, 0, { t: 'move', units: [ship.id], to: shore }); assert.equal(why, '', kind); run(G, 25); assert.ok((city.f[0] ?? 0) > before + 5, kind); assert.equal(man.in, ship.id); // 군인은 평화로운 도시 옆에 내리지 않는다
+  }
 });
