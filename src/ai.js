@@ -252,7 +252,7 @@ function pickFront(G, p, cities, army, m) {
   const call = (G.pings ?? []).filter(x => x.kind === 'atk' && G.tick - x.at < 120 * SEC && friendsOf(G, p).includes(x.p)).at(-1), asked = call && call.at !== m.heard && G.cities.find(c => atWar(G, p, c.owner) && G.known[p].has(c.id) && distance(G.map, c.tile, call.to) <= 2); // 우리 편이 공격하자고 가리킨 도시
   if (asked) { m.heard = call.at; if (m.front !== asked.id) { m.front = asked.id; m.go = false; } return asked; }
   const old = m.front && G.cities.find(c => c.id === m.front); if (old && atWar(G, p, old.owner)) return old; m.go = false;
-  const land = new Set(reachable(G, p, cities[0].tile)); const list = G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id)).map(c => [Math.min(...cities.map(x => distance(G.map, x.tile, c.tile))) + (neighbors(G.map, c.tile).some(t => land.has(t)) ? 0 : 30) + (c.b.includes('walls') ? 2 : 0) - (m.style.aim === 'conquest' && c.capital ? 5 : 0), c]).filter(x => x[0] < 30 || has(G, p, 'sailing')).sort((a, b) => a[0] - b[0]);
+  const land = new Set(reachable(G, p, cities[0].tile)); const list = G.cities.filter(c => atWar(G, p, c.owner) && G.known[p].has(c.id)).map(c => [Math.min(...cities.map(x => distance(G.map, x.tile, c.tile))) + (neighbors(G.map, c.tile).some(t => land.has(t)) ? 0 : 30) + (c.b.includes('walls') ? 2 : 0) - (m.style.aim === 'conquest' && c.capital ? 5 : 0) - (c.was === p ? 5 : 0), c]).filter(x => x[0] < 30 || has(G, p, 'sailing')).sort((a, b) => a[0] - b[0]);
   m.front = list[0]?.[1].id ?? null; return list[0]?.[1] ?? null;
 }
 function patrol(G, p, u, front, foes, cities, go, idle, do_) { // 배: 보이는 적 배를 쫓고, 전쟁 중이면 바닷가 적 도시를 포격하고, 평소에는 우리 바다를 돈다

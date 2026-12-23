@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
+import { held, heldLeft, capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
-import { snapshotFor, applySnapshot } from '../src/sync.js';
+import { coast, snapshotFor, applySnapshot } from '../src/sync.js';
 import { diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { hostile, warProblem, mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { techHtml, TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
@@ -406,4 +406,13 @@ test('가이드는 다음에 할 기술 2개만 추천한다', () => { const G =
 test('여럿이 다시 뽑아도 방금 바꾼 사람의 국가만 바뀌고, 서로 겹치지 않는다', () => {
   const rng = makeRng(7), show = n => [n.name, n.full, n.capital, n.color, n.flag].join(); for (const players of [8, 12, 16]) { const o = { seed: 'many' + players, players }; let looks = Array(8).fill(0), was = nationsOf({ ...o, look: looks.join('.') });
     for (let k = 0; k < 150; k++) { const i = rng.int(8); looks[i] = 1 + rng.int(999997); looks = settleLooks(o, looks, i); const now = nationsOf({ ...o, look: looks.join('.') }); now.forEach((n, j) => { if (j !== i) assert.equal(show(n), show(was[j])); }); assert.notEqual(now[i].name, was[i].name); for (const f of [n => n.name[0], n => n.color, n => n.flag]) assert.equal(new Set(now.map(f)).size, players); was = now; } }
+});
+test('원래 주인이 3분 안에 되찾지 못한 점령지는 점령한 국가의 땅이 된다', () => {
+  const G = world('hold'), c = G.cities[1]; war(G, 0, 1); G.cities.push({ ...structuredClone(c), id: 8888, capital: false, tile: c.tile + 30, b: [], territory: [] }); G.S.forEach((s, i) => { if (i > 1) s.war.clear(); }); transferCity(G, c, 0); c.was = 1; c.took = G.tick; run(G, 170); assert.ok(held(G, c)); assert.match(command(G, 0, { t: 'build', city: c.id, item: 'u:warrior' }), /점령지/); const H = createGame(opt('hold')); applySnapshot(H, 1, structuredClone(snapshotFor(G, 1, {}))); assert.equal(heldLeft(H, H.cities.find(x => x.id === c.id) ?? c), heldLeft(G, c));
+  run(G, 12); assert.equal(held(G, c), false); assert.equal(c.was, undefined); assert.equal(occupied(G, 0, 1).length, 0); assert.equal(c.owner, 0); assert.doesNotMatch(command(G, 0, { t: 'build', city: c.id, item: 'u:warrior' }), /점령지/);
+});
+test('참가자 화면에서도 근접 유닛은 적 도시 앞에 멈춰서 싸운다', () => {
+  const G = world('ram'), H = createGame(opt('ram')), c = G.cities[1]; G.fog[0].fill(1); G.known[0].add(c.id); war(G, 0, 1); const at = within(G.map, c.tile, 3).find(t => distance(G.map, t, c.tile) === 3 && findPath(G, 0, 'warrior', t, c.tile).length === 3), us = Array.from({ length: 5 }, () => addUnit(G, 'warrior', 0, at)); indexUnits(G); command(G, 0, { t: 'move', units: us.map(u => u.id), to: c.tile }); let rammed = 0, near = 0; const sent = {};
+  for (let i = 0; i < 40 * SEC; i++) { c.hp = 200; for (const u of us) u.hp = 90; step(G); if (i % 4 === 0) applySnapshot(H, 0, structuredClone(snapshotFor(G, 0, sent))); coast(H, 0, 0.05); for (const u of H.units) if (us.some(x => x.id === u.id) && u.path[0] === c.tile) { near++; rammed = Math.max(rammed, u.progress); } }
+  assert.ok(near > 1000); assert.equal(rammed, 0);
 });
