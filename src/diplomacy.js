@@ -1,4 +1,5 @@
 // 외교: 협상(주고받을 것을 정한 제안), 협박, 동맹, 보호국과 식민지, 독립. 규칙 계산은 방장 쪽에서만 돈다.
+import { commonFoe, rivalOf } from './rival.js';
 import { RESOURCES } from './mapgen.js';
 import { TECH, ERAS, UNITS } from './data.js';
 import { dress } from './names.js';
@@ -235,6 +236,13 @@ export const stirGain = (G, p, gold) => Math.max(4, Math.min(24, Math.round(12 *
 export const helpers = (G, p) => G.units.filter(u => u.owner === p && !u.in && fighter(u.kind) && G.tick - u.last > 100);
 export function volunteerProblem(G, p, o, kinds) { const why = aidProblem(G, p, o) || waiting(G, p, 'vol' + o); if (why) return why; const l = helpers(G, p); let n = 0; for (const k in kinds) { n += kinds[k]; if (l.filter(u => u.kind === k).length < kinds[k]) return `보낼 수 있는 ${UNITS[k].name} 수가 모자랍니다`; } return !n ? '보낼 유닛을 고르세요' : n > VOLUNTEERS ? `한 번에 ${VOLUNTEERS}기까지 보낼 수 있습니다` : ''; }
 export function vowProblem(G, p, o) { const s = G.S[p], l = masterOf(G, o); return aidProblem(G, p, o) || (s.lord >= 0 ? '종주국이 있으면 할 수 없습니다' : s.ally.has(l) ? '그 종주국과 동맹입니다' : !has(G, p, GATE.war) ? `${TECH[GATE.war].name} 기술이 필요합니다` : G.S[o].lord < 0 ? warProblem(G, p, l, true) : ''); }
+// 속한 국가가 다른 국가에 독립을 도와 달라고 부탁한다. G.pleas = { id, from, to, at, end }
+export const PLEA_WAIT = 120;
+export function pleaProblem(G, p, o) {
+  const l = masterOf(G, p); if (l < 0) return '종주국이 있는 국가만 부탁할 수 있습니다'; if (o === l) return '종주국에는 부탁할 수 없습니다'; if (G.S[o].lord >= 0) return '종주국이 있는 국가는 도울 수 없습니다'; if (G.S[o].ally.has(l)) return '종주국의 동맹입니다';
+  return (G.pleas ?? []).some(x => x.from === p && x.to === o) ? '답을 기다리는 중입니다' : waiting(G, p, 'plea' + o);
+}
+const answered = (G, p, o) => { G.pleas = (G.pleas ?? []).filter(x => !(x.from === o && x.to === p)); }; // p가 o를 도왔으면 부탁은 끝난다
 const n0 = v => Math.round(v).toLocaleString('ko-KR');
 function exposed(G, p, o, l, chance) { if (G.rng.next() >= chance) return; G.S[l].rel[p] = Math.max(-100, G.S[l].rel[p] - 25); G.S[l].cause[p] = G.tick + 180 * SEC; say(G, l, `${G.nations[p].name}에서 ${G.nations[o].name}의 독립 운동을 몰래 도운 것이 드러났습니다`); say(G, p, react(G, null, l, 'no', '우리 땅의 독립 운동을 도운 것을 알고 있습니다')); }
 function campOf(G, o, kind) { // 의용군이 들어갈 칸: 수도에 자리가 있으면 수도, 없으면 둘레의 빈칸
@@ -256,18 +264,21 @@ export function diplomacyCommand(G, p, cmd, other) {
   switch (cmd.t) {
     case 'offer': { const old = G.offers.find(x => x.id === cmd.re && x.from === o && x.to === p); return sendOffer(G, p, o, cmd, old ? old.turn + 1 : 0); }
     case 'trade': case 'peace': { const k = cmd.t === 'trade' ? 'route' : 'peace', back = G.offers.find(x => x.from === o && x.to === p && waitsFor(x, p) && x.pact.every(q => q === k) && x.pact.includes(k) && emptySide(x.want)); return back ? answer(G, p, back.id, true) : sendOffer(G, p, o, { pact: [k] }); }
+    case 'plead': { const why = pleaProblem(G, p, o); if (why) return why; const l = masterOf(G, p); (G.pleas ??= []).push({ id: G.nextId++, from: p, to: o, at: G.tick, end: G.tick + 60 * SEC }); (s.act ??= {})['plea' + o] = G.tick + PLEA_WAIT * SEC; say(G, o, `${G.nations[p].name}에서 독립을 도와 달라고 부탁했습니다`);
+      if (G.rng.next() < 0.25) { G.S[l].rel[p] = Math.max(-100, G.S[l].rel[p] - 12); say(G, l, `${G.nations[p].name}에서 ${G.nations[o].name}에 몰래 독립 지원을 부탁한 것이 드러났습니다`); say(G, p, '독립 지원을 부탁한 것을 종주국이 알아챘습니다'); } return ''; }
+    case 'pleano': { if (!(G.pleas ?? []).some(x => x.from === o && x.to === p)) return '이미 끝난 부탁입니다'; answered(G, p, o); say(G, o, react(G, null, p, 'sorry', '사정은 안타깝지만 지금은 도울 수 없습니다')); return ''; }
     case 'war': { const why = warProblem(G, p, o); if (why) return why; declare(G, p, o); return ''; }
     case 'breakally': if (!s.ally.has(o)) return '동맹이 아닙니다'; unally(G, p, o, 40); say(G, o, `${G.nations[p].name}에서 동맹을 깼습니다`); say(G, p, react(G, null, o, 'no', '동맹을 깨다니, 잊지 않겠습니다')); return '';
     case 'release': if (G.S[o].lord !== p) return '우리에게 속한 국가가 아닙니다'; setFree(G, o, '독립 인정'); say(G, p, react(G, null, o, 'yes', '독립을 인정해 주어 고맙습니다')); return '';
     case 'colonize': { const t = G.S[o]; if (t.lord !== p || t.tie !== 'protect') return '우리 보호국만 식민지로 만들 수 있습니다'; if (!has(G, p, GATE.colony)) return `${TECH[GATE.colony].name} 기술이 필요합니다`; if (army(G, p) < army(G, o) * 2) return '군사력이 두 배는 되어야 합니다'; t.rel[p] = Math.max(-100, t.rel[p] - 40); bind(G, p, o, 'colony'); return ''; }
     case 'tax': { const t = G.S[o], x = cleanTax(cmd.tax); if (t.lord !== p) return '우리에게 속한 국가가 아닙니다'; const why = taxProblem(x, t.tie) || waiting(G, p, 'tax' + o); if (why) return why; const d = burden(x) - burden(taxOf(t)); if (JSON.stringify(x) === JSON.stringify(cleanTax(taxOf(t)))) return '지금과 같은 조공입니다'; (s.act ??= {})['tax' + o] = G.tick + 20 * SEC; setTax(G, o, x); say(G, o, `${G.nations[p].name}에서 조공을 바꿨습니다: ${taxText(x)}`); say(G, p, react(G, null, o, d <= 0 ? 'yes' : 'no', d <= 0 ? '조공을 낮춰 주어 고맙습니다' : '조공이 너무 무겁습니다. 백성들이 가만있지 않을 것입니다')); return ''; }
-    case 'stir': { const gold = cmd.gold === undefined ? stirCost(G, p) : int(cmd.gold, 1e6), why = stirProblem(G, p, o, gold); if (why) return why; const t = G.S[o], l = masterOf(G, o), up = stirGain(G, p, gold); s.gold -= gold; t.gold += gold; (s.act ??= {})['stir' + o] = G.tick + ACT_WAIT * SEC; if (t.lord >= 0) t.unrest = Math.min(100, t.unrest + up); t.rel[p] = Math.min(100, t.rel[p] + 8); say(G, o, `${G.nations[p].name}에서 독립 자금 ${n0(gold)}을 보냈습니다`); say(G, p, react(G, null, o, 'yes', '도움에 감사합니다. 독립의 날이 가까워졌습니다')); exposed(G, p, o, l, 0.4); return ''; }
+    case 'stir': { const gold = cmd.gold === undefined ? stirCost(G, p) : int(cmd.gold, 1e6), why = stirProblem(G, p, o, gold); if (why) return why; answered(G, p, o); const t = G.S[o], l = masterOf(G, o), up = stirGain(G, p, gold); s.gold -= gold; t.gold += gold; (s.act ??= {})['stir' + o] = G.tick + ACT_WAIT * SEC; if (t.lord >= 0) t.unrest = Math.min(100, t.unrest + up); t.rel[p] = Math.min(100, t.rel[p] + 8); say(G, o, `${G.nations[p].name}에서 독립 자금 ${n0(gold)}을 보냈습니다`); say(G, p, react(G, null, o, 'yes', '도움에 감사합니다. 독립의 날이 가까워졌습니다')); exposed(G, p, o, l, 0.4); return ''; }
     case 'volunteer': { // 의용군: 우리 유닛을 그 나라에 넘겨준다
-      const kinds = {}; for (const k in cmd.kinds ?? {}) if (Object.hasOwn(UNITS, k)) { const n = int(cmd.kinds[k], 99); if (n) kinds[k] = n; } const why = volunteerProblem(G, p, o, kinds); if (why) return why; const home = G.cities.find(c => c.owner === o); if (!home) return '보낼 곳이 없습니다'; const t = G.S[o], l = masterOf(G, o); let n = 0;
+      const kinds = {}; for (const k in cmd.kinds ?? {}) if (Object.hasOwn(UNITS, k)) { const n = int(cmd.kinds[k], 99); if (n) kinds[k] = n; } const why = volunteerProblem(G, p, o, kinds); if (why) return why; const home = G.cities.find(c => c.owner === o); if (!home) return '보낼 곳이 없습니다'; answered(G, p, o); const t = G.S[o], l = masterOf(G, o); let n = 0;
       for (const k in kinds) for (const u of helpers(G, p).filter(u => u.kind === k).sort((a, b) => distance(G.map, a.tile, home.tile) - distance(G.map, b.tile, home.tile)).slice(0, kinds[k])) { G.units.splice(G.units.indexOf(u), 1); const v = addUnit(G, k, o, campOf(G, o, k)); v.hp = u.hp; n++; }
       indexUnits(G); updateFog(G, p); updateFog(G, o); (s.act ??= {})['vol' + o] = G.tick + ACT_WAIT * SEC; if (t.lord >= 0) t.unrest = Math.min(100, t.unrest + n * 3); t.rel[p] = Math.min(100, t.rel[p] + 4 * n); const list = Object.entries(kinds).map(([k, n]) => `${UNITS[k].name} ${n}기`).join(', '); say(G, o, `${G.nations[p].name}에서 의용군을 보냈습니다: ${list}`); say(G, p, react(G, null, o, 'yes', '의용군과 함께 싸우겠습니다')); exposed(G, p, o, l, 0.6); return ''; }
     case 'vow': { // 독립 전쟁이 나면 함께 싸우겠다는 약속. 이미 전쟁 중이면 바로 참전한다
-      const t = G.S[o], l = masterOf(G, o), on = t.vows?.includes(p); if (on) { t.vows = t.vows.filter(i => i !== p); t.rel[p] = Math.max(-100, t.rel[p] - 15); say(G, o, `${G.nations[p].name}에서 함께 싸우겠다는 약속을 거두었습니다`); return ''; } const why = vowProblem(G, p, o); if (why) return why; t.rel[p] = Math.min(100, t.rel[p] + 20);
+      const t = G.S[o], l = masterOf(G, o), on = t.vows?.includes(p); if (on) { t.vows = t.vows.filter(i => i !== p); t.rel[p] = Math.max(-100, t.rel[p] - 15); say(G, o, `${G.nations[p].name}에서 함께 싸우겠다는 약속을 거두었습니다`); return ''; } const why = vowProblem(G, p, o); if (why) return why; answered(G, p, o); t.rel[p] = Math.min(100, t.rel[p] + 20);
       if (t.lord < 0) { declare(G, p, l); say(G, o, react(G, null, p, 'yes', '독립 전쟁에 함께하겠습니다')); return ''; } (t.vows ??= []).push(p); t.unrest = Math.min(100, t.unrest + 6); say(G, o, react(G, null, p, 'yes', '독립을 선언하면 바로 함께 싸우겠습니다')); say(G, p, `${G.nations[o].name}의 독립 전쟁이 시작되면 우리도 함께 싸웁니다`); return ''; }
   }
   return '잘못된 명령입니다';
@@ -283,6 +294,7 @@ export function diplomacyTick(G) { // 1초에 한 번
     if (!x.pact.includes('peace')) continue; x.need = deciders(G, x); if (x.need.every(i => x.ok.includes(i)) && !offerProblem(G, x.from, x.to, x)) { G.offers = G.offers.filter(o => o !== x); seal(G, x); } // 그사이 동맹이 바뀌었을 수 있다
   }
   for (const c of G.cities) if (c.was !== undefined && !held(G, c)) { c.was = undefined; G.cityRev++; } // 전쟁이 끝났으면 더는 점령지가 아니다
+  if (G.pleas?.length) for (const x of G.pleas.slice()) if (G.tick >= x.end || !G.S[x.from].alive || !G.S[x.to].alive || masterOf(G, x.from) < 0) { G.pleas = G.pleas.filter(q => q !== x); if (G.tick >= x.end && G.S[x.from].alive) say(G, x.from, react(G, null, x.to, 'sorry', '독립을 도와 달라는 부탁에 답하지 않았습니다')); }
   allyTick(G); dropDeals(G, d => !G.S[d.a].alive || !G.S[d.b].alive); dropDeals(G, d => G.tick >= d.end, '거래 기간이 끝났습니다'); for (const d of G.deals.slice()) { if (G.tick >= d.next) pay(G, d); if (d.term >= 300 && !d.warned && d.end - G.tick < 40 * SEC) { d.warned = true; for (const [x, y] of [[d.a, d.b], [d.b, d.a]]) say(G, x, `${G.nations[y].name}와의 거래가 곧 끝납니다. 외교 화면에서 연장할 수 있습니다`.replace(/([가-힣])와의/, (m, c) => c + ((c.charCodeAt(0) - 44032) % 28 ? '과의' : '와의'))); } }
   if (G.tick % (5 * SEC) === 0 && G.S.some(s => s.tax && Object.keys(s.tax.res).length)) refresh(G);
   if (G.tick % (5 * SEC) === 0 && G.deals.length) { const c = G.S.map((_, i) => null), over = (p, res) => { c[p] ??= countRes(G, p); return Object.keys(res).some(k => (c[p][k] ?? 0) < exported(G, p, k)); }; dropDeals(G, d => over(d.a, d.give.res) || over(d.b, d.want.res), '줄 자원이 없어져 거래가 끊겼습니다'); }
@@ -307,7 +319,8 @@ export function judge(G, p, x) { // p: 제안을 받은 쪽
   const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x) + Math.max(-30, rel) * 0.35 * e;
   if (P('ease') || P('raise')) { const u = s.lord === o ? null : G.S[o].unrest; if (P('ease')) { const t = u === null ? s : G.S[o], cut = x.tax ? burden(taxOf(t)) - burden(x.tax) : 0; v += u === null ? cut * 4 * e : e * (-1.7 * cut + 90 * u / REVOLT[t.tie] + Math.max(0, rel - 15)); } if (P('raise')) v += u === null ? 250 * e : e * (-210 + 240 * u / 70 + Math.max(0, rel - 15)); }
   if (P('peace')) for (const c of occupied(G, p, o)) { const ours = c.was === p || G.S[c.was].lord === p, w = (200 + c.pop * 12) * e; v += !kept(G, x, c) ? ours ? w : -w * 0.8 : ours ? -w * 0.45 : w * 0.45; } // 점령지를 돌려받는지, 내주는지
-  if (P('peace')) v += t < 45 ? -300 * e : ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 280) - 1); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; if (P('ally')) v += rel < (x.aterm > 600 ? 55 : 35) ? -500 * e : (rel - 40) * 5 * e + (ratio > 0.6 ? 40 * e : -40 * e);
+  if (P('peace')) v += t < 45 ? -300 * e : ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 280) - 1); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; const bond = P('ally') && commonFoe(G, p, o) ? 25 : 0; if (rivalOf(G, p) === o && !war && !x.threat) v -= 60 * e; // 함께 맞설 상대가 있으면 동맹을 더 쉽게 맺고, 너무 앞서가는 국가와는 거래를 꺼린다
+  if (P('ally')) v += rel < (x.aterm > 600 ? 55 : 35) - bond ? -500 * e : (rel + bond - 40) * 5 * e + (ratio > 0.6 ? 40 * e : -40 * e);
   const yield_ = colony => { const danger = war || [...s.war].some(w => army(G, w) > army(G, p) * 1.4); return (ratio > 2.2 && (danger || x.threat) ? 160 * (ratio - 2.2) : ratio > 4 && rel > 20 ? -100 : -1200) * e - (colony ? 420 * e : 0); };
   if (P('protect')) v += yield_(false); if (P('colony')) v += s.lord === o ? -300 * e : yield_(true); if (P('submit')) v += 200 * e; if (P('serve')) v += 320 * e; if (P('free')) v += s.lord === o ? 400 * e : -420 * e * (1 - G.S[o].unrest / 140);
   if (x.threat) v += ratio > 1.4 ? Math.min(3, ratio - 1.4) * 110 * e : -200 * e; return v;

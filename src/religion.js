@@ -3,7 +3,7 @@ import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD, UNITS } from
 import { distance } from './hex.js';
 import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits, fell, shotOf } from './sim.js';
 
-export const STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리'], FORM = ['교', '신앙', '교단', '의 길'];
+export const PRE = ['', '', '', '영원한 ', '고요한 ', '붉은 ', '푸른 ', '하얀 ', '검은 ', '잊힌 ', '깨어난 ', '거룩한 ', '떠도는 ', '숨은 ', '타오르는 ', '흐르는 ', '첫 번째 ', '마지막 ', '일곱 ', '위대한 '], STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리', '달빛', '햇살', '바다', '이슬', '숲', '안개', '눈꽃', '화산', '용암', '수정', '호박', '진주', '은빛', '황금', '청동', '무지개', '유성', '혜성', '북극성', '그믐', '보름달', '일식', '황혼', '한낮', '첫눈', '봄비', '소나기', '폭풍', '회오리', '파도', '산호', '갈대', '연꽃', '매화', '붉은꽃', '가시나무', '씨앗', '뿌리', '이삭', '포도', '사슴', '늑대', '흰까마귀', '고래', '나비', '불사조', '용', '거북', '왕관', '방패', '저울', '열쇠', '나침반', '돛', '종소리', '피리', '물레', '화로', '재', '연기', '꿈', '침묵', '기억', '약속', '숨결', '그림자', '눈물', '웃음', '이름', '문턱', '계단', '다리', '우물', '돌탑', '사막', '빙하', '동굴', '봉우리', '샛별'], FORM = ['교', '신앙', '교단', '의 길', '회', '성회', '의 서약', '의 빛', '의 집', '의 문', '의 목소리', '의 노래', '의 맹세', '의 제단', '형제단', '수도회', '숭배', '의 가르침'];
 export const MARK = ['☀️', '🌙', '⭐', '🔥', '🌊', '🌳', '⚡', '🕊️', '👁️', '🌸', '🔔', '🐍', '🦅', '🐚', '🍃', '💠'];
 export const maxReligions = G => Math.ceil(G.nations.length * 0.6);
 export const religionOf = (G, p) => G.religions.findIndex(r => r.p === p); // 이 국가가 만든 종교
@@ -43,7 +43,7 @@ export function religionCommand(G, p, cmd) {
   const s = G.S[p], belief = Object.hasOwn(BELIEFS, cmd.id ?? '') ? cmd.id : '';
   if (cmd.t === 'religion') {
     if (!belief) return '교리를 고르세요'; const why = foundReligionProblem(G, p); if (why) return why; const used = new Set(G.religions.map(r => r.icon)), stems = new Set(G.religions.map(r => r.stem)), free = STEM.filter(x => !stems.has(x)), stem = free.includes(cmd.stem) ? cmd.stem : G.rng.pick(free), marks = MARK.filter(x => !used.has(x)), holy = citiesOf(G, p).sort((a, b) => b.capital - a.capital || b.pop - a.pop)[0];
-    s.faith -= FOUND_FAITH; const r = G.religions.push({ p, stem, name: stem + (FORM.includes(cmd.form) ? cmd.form : G.rng.pick(FORM)), icon: marks.includes(cmd.icon) ? cmd.icon : G.rng.pick(marks), b: [belief], holy: holy.id, n: 0, c: 0 }) - 1;
+    s.faith -= FOUND_FAITH; const r = G.religions.push({ p, stem, name: (PRE.includes(cmd.pre) ? cmd.pre : G.rng.pick(PRE)) + stem + (FORM.includes(cmd.form) ? cmd.form : G.rng.pick(FORM)), icon: marks.includes(cmd.icon) ? cmd.icon : G.rng.pick(marks), b: [belief], holy: holy.id, n: 0, c: 0 }) - 1;
     for (const c of citiesOf(G, p)) { convert(c, r, c === holy ? 100 : 60); settleCity(G, c); } s.creed = r; tally(G); sayAll(G, `${G.nations[p].name}: ${G.religions[r].icon} ${G.religions[r].name} 창시`); return '';
   }
   if (cmd.t === 'creed') { const r = Number.isInteger(cmd.r) && G.religions[cmd.r] ? cmd.r : cmd.r === -1 ? -1 : null; if (r === null) return '종교를 고르세요'; const why = creedProblem(G, p, r); if (why) return why; s.creed = r; s.creedAt = G.tick; tally(G); return ''; }

@@ -6,7 +6,7 @@ import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { mailOf, 
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
-import { runAI } from '../src/ai.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
+import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 test('육각 좌표 왕복과 방향', () => {
   const g = { w: 20, h: 15 };
@@ -270,16 +270,17 @@ test('도시 안에서는 종류가 달라도 정한 수까지 함께 머문다'
   const kinds = ['tank', 'tank', 'rifleman', 'rifleman', 'rifleman', 'artillery', 'archer', 'cavalry'], l = kinds.map((k, i) => addUnit(G, k, 0, near[i % near.length])); G.S[0].era = 6; indexUnits(G);
   assert.equal(command(G, 0, { t: 'move', units: l.map(u => u.id), to: c.tile }), ''); run(G, 40); assert.ok(l.every(u => u.tile === c.tile)); run(G, 20); assert.ok(l.every(u => u.tile === c.tile));
 });
+const plain = G => G.cities.forEach(c => { c.capital = false; }); // 수도의 유지비 면제를 빼고 잰다
 test('유닛마다 체력과 공격 속도가 다르고, 비싼 유닛일수록 유지비가 많이 든다', () => {
   const army = Object.keys(UNITS).filter(k => UNITS[k].str); assert.ok(army.every(k => UNITS[k].hp > 0 && UNITS[k].rate > 0 && UNITS[k].hit > 0)); assert.ok(new Set(army.map(k => UNITS[k].hp)).size > 15); assert.ok(new Set(army.map(k => UNITS[k].rate)).size > 7);
   for (const k of army) { const up = UNITS[k].up; if (up) { assert.ok(might(up) > might(k), k); assert.ok(keep(up) > keep(k), k); } }
-  const G = createGame(opt('health')), c = G.cities[0]; grant(G, 0, 6); G.units = []; G.S[0].gold = 1e6; G.fog[0].fill(1); const u = addUnit(G, 'cavalry', 0, c.tile); assert.equal(u.hp, UNITS.cavalry.hp); u.hp /= 2; indexUnits(G);
+  const G = createGame(opt('health')), c = G.cities[0]; plain(G); grant(G, 0, 6); G.units = []; G.S[0].gold = 1e6; G.fog[0].fill(1); const u = addUnit(G, 'cavalry', 0, c.tile); assert.equal(u.hp, UNITS.cavalry.hp); u.hp /= 2; indexUnits(G);
   run(G, 5); const was = u.hp; run(G, 30); assert.ok(u.hp > was && u.hp <= UNITS.cavalry.hp); run(G, 60); assert.equal(u.hp, UNITS.cavalry.hp);
   u.kind = 'rifleman'; u.hp = UNITS.rifleman.hp / 2; if (command(G, 0, { t: 'upgrade', unit: u.id }) === '') assert.ok(Math.abs(u.hp - UNITS.infantry.hp / 2) < 1e-6);
   G.units = []; for (let i = 0; i < 12; i++) addUnit(G, 'warrior', 0, c.tile); assert.equal(upkeep(G, 0), 0); addUnit(G, 'mbt', 0, c.tile); const a = upkeep(G, 0); G.units.pop(); addUnit(G, 'warrior', 0, c.tile); assert.ok(a > upkeep(G, 0) * 20);
 });
 test('도시 유지비는 인구에 비례하고, 한 도시에 건물이 많을수록 빠르게 는다', () => {
-  const G = createGame(opt('keep')), c = G.cities[0], all = Object.keys(BUILDINGS), at = n => { c.b = all.slice(0, n); return cityKeep(c).b; }; assert.ok(at(1) > 0); assert.ok(at(5) > at(1) * 5); assert.ok(at(10) > at(5) * 2); c.b = []; c.pop = 4; const p = cityKeep(c).pop; c.pop = 8; assert.ok(Math.abs(cityKeep(c).pop - p * 2) < 1e-9);
+  const G = createGame(opt('keep')), c = (plain(G), G.cities[0]), all = Object.keys(BUILDINGS), at = n => { c.b = all.slice(0, n); return cityKeep(c).b; }; assert.ok(at(1) > 0); assert.ok(at(5) > at(1) * 5); assert.ok(at(10) > at(5) * 2); c.b = []; c.pop = 4; const p = cityKeep(c).pop; c.pop = 8; assert.ok(Math.abs(cityKeep(c).pop - p * 2) < 1e-9);
   grant(G, 0, 3); const net = b => { c.b = b; run(G, 1); return G.S[0].inc.gold; }, none = net([]), some = net(['walls', 'monument', 'shrine', 'granary', 'quarry']); assert.ok(some < none); recalc(G, c);
   const html = cityHtml(G, 0, c); assert.match(html, /유지비 <b>−/); assert.match(html, /건물 5개/); assert.match(guideHtml(G, 0), /건물 유지비/); assert.equal(command(G, 0, { t: 'raze', city: c.id, id: 'walls' }), ''); assert.equal(c.b.length, 4); assert.notEqual(command(G, 1, { t: 'raze', city: c.id, id: 'quarry' }), '');
   G.S[0].research = 'gunpowder'; G.S[0].sci = 1234; assert.match(topHtml(G, 0), /1,234/);
@@ -364,4 +365,26 @@ test('배는 선교사를 태우고, 평화로운 다른 나라 도시 옆에 �
     G.cityAt.delete(city.tile); city.tile = shore; G.cityAt.set(shore, city); G.known[0].add(city.id); G.units = []; const ship = addUnit(G, kind, 0, sea), monk = addUnit(G, 'missionary', 0, sea), man = addUnit(G, 'warrior', 0, sea); monk.n = 3; monk.r = 0; monk.in = man.in = ship.id; indexUnits(G); updateFog(G, 0); const before = city.f[0] ?? 0;
     const why = command(G, 0, { t: 'move', units: [ship.id], to: shore }); assert.equal(why, '', kind); run(G, 25); assert.ok((city.f[0] ?? 0) > before + 5, kind); assert.equal(man.in, ship.id); // 군인은 평화로운 도시 옆에 내리지 않는다
   }
+});
+test('이름과 국기 다시 뽑기는 그 자리의 국가만 바꾼다', () => {
+  const a = createGame(opt('look')).nations, b = createGame({ ...opt('look'), look: '3.0.0.0' }).nations; assert.notEqual(a[0].name, b[0].name); assert.equal(new Set(b.map(n => n.name)).size, 8); assert.equal(new Set(b.map(n => n.color + n.flag)).size, 8); assert.deepEqual(createGame({ ...opt('look'), look: '3.0.0.0' }).nations, b);
+});
+test('가이드가 고른 기술 순서는 앞 기술부터 이어지고, 목표마다 다르다', () => {
+  const firsts = Object.keys(GOALS).map(g => { const G = createGame(opt('plan')), s = G.S[0], plan = techPlan(s, g), have = new Set(s.techs); assert.ok(plan.length > 8); for (const id of plan) { assert.ok(TECH[id].req.every(r => have.has(r)), g + id); have.add(id); } return plan.slice(0, 20).join(); }); assert.equal(new Set(firsts).size, 4);
+});
+test('수도의 건물과 수도에 있는 유닛은 유지비가 없고, 수도를 빼앗기면 금이 준다', () => {
+  const G = world('cap'), c = G.cities[0]; c.b = Object.keys(BUILDINGS).slice(0, 6); assert.equal(cityKeep(c).b, 0); G.units = []; for (let i = 0; i < 16; i++) addUnit(G, 'mbt', 0, c.tile); assert.equal(upkeep(G, 0), 0); for (const u of G.units) u.tile = neighbors(G.map, c.tile)[0]; assert.ok(upkeep(G, 0) > 0);
+  const d = { ...structuredClone(c), id: 7777, capital: false, tile: c.tile + 40, b: [], name: '둘째' }; G.cities.push(d); recalc(G, d); const was = d.y.gold; assert.ok(cityKeep({ ...d, b: c.b }).b > 0); transferCity(G, c, 1); recalc(G, d); assert.ok(d.y.gold < was);
+  assert.equal(war(G, 0, 1), ''); assert.notEqual(command(G, 0, { t: 'capital', city: d.id }), ''); G.S[0].war.clear(); G.S[1].war.clear(); assert.equal(command(G, 0, { t: 'capital', city: d.id }), ''); run(G, 60); assert.equal(d.capital, false); run(G, 32); assert.equal(d.capital, true); assert.ok(d.y.gold >= was); assert.notEqual(command(G, 0, { t: 'capital', city: d.id }), '');
+});
+test('천도하다가 전쟁이 나면 멈춘다', () => {
+  const G = world('cap2'), c = G.cities[0], d = { ...structuredClone(c), id: 7777, capital: false, tile: c.tile + 40, b: [] }; G.cities.push(d); assert.equal(command(G, 0, { t: 'capital', city: d.id }), ''); war(G, 1, 0); run(G, 95); assert.equal(c.capital, true); assert.equal(d.capital, false);
+});
+test('속한 국가는 다른 국가에 독립 지원을 부탁한다', () => {
+  const G = world('plea'); assert.notEqual(command(G, 1, { t: 'plead', to: 2 }), ''); bind(G, 0, 1, 'protect'); assert.notEqual(command(G, 1, { t: 'plead', to: 0 }), ''); assert.equal(command(G, 1, { t: 'plead', to: 2 }), ''); assert.notEqual(command(G, 1, { t: 'plead', to: 2 }), ''); assert.equal(G.pleas.length, 1); assert.match(askHtml(G, 2, false), /독립을 도와주세요/); assert.equal(snapshotFor(G, 0, {}).d[2].length, 0); assert.equal(snapshotFor(G, 2, {}).d[2].length, 1);
+  assert.equal(command(G, 2, { t: 'vow', to: 1 }), ''); assert.equal(G.pleas.length, 0); assert.equal(command(G, 1, { t: 'plead', to: 3 }), ''); assert.equal(command(G, 3, { t: 'pleano', to: 1 }), ''); assert.equal(G.pleas.length, 0); run(G, 121); assert.equal(command(G, 1, { t: 'plead', to: 3 }), ''); setFree(G, 1); run(G, 2); assert.equal(G.pleas.length, 0);
+});
+test('AI는 처음에 승리 목표를 고르게 나눠 갖고, 앞서가는 나라를 견제한다', () => {
+  const G = createGame(opt('aims')); step(G); runAI(G, () => true); const n = {}; for (const m of G.mind) n[m.style.aim] = (n[m.style.aim] ?? 0) + 1; assert.deepEqual(n, { conquest: 2, science: 2, culture: 2, religion: 2 });
+  for (const s of G.S) for (let i = 0; i < 8; i++) if (G.S[i] !== s) s.met.add(i); G.tick = 500 * SEC; G.S[3].cul = CULTURE_GOAL * 0.8; assert.equal(rivalOf(G, 1), 3); assert.equal(rivalOf(G, 3), -1); assert.ok(commonFoe(G, 1, 2));
 });

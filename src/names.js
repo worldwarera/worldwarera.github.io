@@ -1,4 +1,4 @@
-import { FLAG_COUNT } from './flags.js';
+import { FLAG_COUNT } from './flags.js'; import { makeRng, hashSeed } from './rng.js';
 // 가상 국가·도시 이름 생성. 실존 국가 이름과 겹치면 버린다.
 const HEAD = ['벨', '카르', '아즈', '도르', '엘', '그라', '하르', '이스', '모르', '나르', '오르', '라벤', '실', '타르', '우르', '바르', '제르', '키르', '로스', '세', '트라', '비르', '에스', '팔', '루', '아르', '델', '코르', '마르', '녹', '솔', '크레', '브란', '유', '펜', '아스', '드라', '메르'];
 const MID = ['', '', '로', '가', '마', '디', '레', '사', '토', '벨', '네', '리', '다', '바', '무', '카', '시'];
@@ -36,7 +36,8 @@ export function dress(G) {
   if (changed) { G.dressRev = (G.dressRev ?? 0) + 1; G.cityRev++; } return changed;
 }
 export const makeCityName = rng => word(rng, CITY);
-export function makeNations(rng, count) {
+// look: 이름과 국기를 다시 뽑은 국가의 번호들('0.4821.0'). 번호가 같으면 언제나 같은 국가가 나온다
+export function makeNations(rng, count, look = '') {
   const heads = new Set(), out = [], flags = rng.shuffle([...Array(FLAG_COUNT).keys()]); // 도안도 서로 겹치지 않게
   while (out.length < count) {
     const name = word(rng, TAIL);
@@ -44,5 +45,9 @@ export function makeNations(rng, count) {
     heads.add(name[0]);
     out.push({ id: out.length, name, full: name + ' ' + rng.pick(FORM), capital: word(rng, CITY), color: COLORS[out.length].main, sub: COLORS[out.length].sub, flag: flags[out.length] });
   }
+  look.split('.').slice(0, count).forEach((v, i) => {
+    if (!+v) return; const r = makeRng(hashSeed('look/' + v)), rest = out.filter((_, k) => k !== i), n = out[i]; let name; do name = word(r, TAIL); while (rest.some(o => o.name[0] === name[0]));
+    const colors = COLORS.filter(c => !rest.some(o => o.color === c.main)), arts = [...Array(FLAG_COUNT).keys()].filter(f => !rest.some(o => o.flag === f)), c = r.pick(colors); Object.assign(n, { name, full: name + ' ' + r.pick(FORM), capital: word(r, CITY), color: c.main, sub: c.sub, flag: r.pick(arts) });
+  });
   return out;
 }
