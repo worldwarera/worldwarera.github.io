@@ -1,9 +1,9 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
+import { cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { snapshotFor, applySnapshot } from '../src/sync.js';
 import { peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
-import { might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
+import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
 import { runAI } from '../src/ai.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
@@ -331,4 +331,19 @@ test('협박: 속한 국가를 넘기거나 독립시키기, 동맹 깨기', () 
   assert.notEqual(command(G, 0, { t: 'offer', to: 1, threat: true, want: { sub: 5 } }), ''); assert.notEqual(command(G, 0, { t: 'offer', to: 1, threat: true, want: { part: 5 } }), ''); assert.equal(agree(G, 0, 1, { threat: true, want: { sub: 2, rid: 3, part: 4 } }), '');
   assert.equal(G.S[2].lord, 0); assert.equal(G.S[2].tie, 'colony'); assert.equal(G.S[2].tax.gold, 10); assert.equal(G.S[3].lord, -1); assert.ok(!G.S[1].ally.has(4) && !G.S[4].ally.has(1));
   for (const x of [{ want: { sub: '__proto__', part: -2, rid: 1.5 } }]) assert.notEqual(command(G, 0, { t: 'offer', to: 5, threat: true, ...x }), '');
+});
+
+test('포교금지령: 켜면 우리 군대가 이교도 선교사를 처형하고, 그 종교를 믿는 국가의 호감이 떨어진다', () => {
+  const make = ban => { const G = world('ban'); for (const s of G.S) s.faith = 5000; assert.equal(command(G, 1, { t: 'religion', id: 'harvest' }), ''); assert.equal(command(G, 0, { t: 'religion', id: 'zeal' }), ''); G.S[2].creed = G.S[2].r = 0; G.cities.find(c => c.owner === 2).f = [100]; run(G, 6); const c = G.cities[0]; G.units = []; const spot = neighbors(G.map, c.tile).filter(t => isPassable(G.map, t)), g = addUnit(G, 'spearman', 0, c.tile), u = addUnit(G, 'missionary', 1, spot[0]); u.n = 3; u.r = 0; indexUnits(G); if (ban) assert.equal(command(G, 0, { t: 'ban', on: true }), ''); return { G, c, g, u, spot }; };
+  let { G, u, c } = make(true); const r1 = G.S[1].rel[0], r2 = G.S[2].rel[0], r3 = G.S[3].rel[0]; assert.equal(snapshotFor(G, 1, {}).n[0].at(-1), 1); run(G, 4); assert.ok(!G.units.includes(u)); assert.ok(G.S[1].rel[0] < r1 - 25); assert.ok(G.S[2].rel[0] < r2 - 10); assert.ok(G.S[3].rel[0] > r3 - 2); assert.notEqual(command(G, 0, { t: 'ban', on: false }), ''); run(G, 30); assert.equal(command(G, 0, { t: 'ban', on: false }), ''); assert.ok(!G.S[0].ban);
+  ({ G, u } = make(false)); run(G, 6); assert.ok(G.units.includes(u)); ({ G, u } = make(true)); u.r = 1; run(G, 4); assert.ok(G.units.includes(u)); // 꺼져 있거나 우리 국교를 전하면 건드리지 않는다
+  ({ G, u, c } = make(true)); const far = c.territory.concat(within(G.map, c.tile, 3)).find(t => distance(G.map, t, c.tile) === 3 && isPassable(G.map, t) && findPath(G, 0, 'spearman', c.tile, t).length); G.owner[far] = 0; u.tile = far; indexUnits(G); run(G, 25); assert.ok(!G.units.includes(u)); run(G, 25); assert.equal(G.units.find(x => x.owner === 0).tile, c.tile); // 쫓아가서 처형하고 돌아온다
+});
+test('모든 교리에는 좋은 점과 대가가 함께 있다', () => {
+  for (const [k, b] of Object.entries(BELIEFS)) { assert.ok(Object.values(b.fx).every(v => v > 0) && Object.values(b.bad).length && Object.values(b.bad).every(v => v < 0), k); assert.ok(Object.keys(b.bad).every(x => !(x in b.fx)), k); }
+  const G = createGame(opt('price')); grant(G, 0, 1); G.S[0].faith = 5000; assert.equal(command(G, 0, { t: 'religion', id: 'harvest' }), ''); assert.ok(G.S[0].fx.food > 0 && G.S[0].fx.prod < 0);
+});
+test('성벽과 요새는 칸을 고르지 않고 도시에 바로 짓는다', () => {
+  const G = world('ring'), c = G.cities[0]; grant(G, 0, 7); G.S[0].techs.add('massarmy'); const before = JSON.stringify(c.at); assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'b:walls' }), ''); assert.equal(JSON.stringify(c.at), before); G.S[0].gold = 9999; const str = cityMax(c); assert.equal(command(G, 0, { t: 'buy', city: c.id }), ''); run(G, 2); assert.ok(c.b.includes('walls')); assert.ok(cityMax(c) > str); assert.equal(c.at.walls, undefined);
+  c.territory = [c.tile]; assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'b:bunker' }), ''); assert.match(cityHtml(G, 0, c), /지은 건물/); // 빈 칸이 없어도 된다
 });

@@ -51,12 +51,12 @@ export const might = kind => { const d = UNITS[kind]; return d.str ? d.str * Mat
 export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 : 0; // 유지비: 비싼 유닛일수록 많이 든다
 export const statText = kind => { const d = UNITS[kind]; return `전투력 ${d.str}, 체력 ${d.hp}, ${d.rate}초마다 ${d.hit >= 1.3 ? '강하게 ' : d.hit <= 0.85 ? '약하게 ' : ''}공격${d.range ? `, 사거리 ${d.range}` : ''}`; };
 
-// 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어
+// 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어, core 칸 없이 도시에 바로 지음
 export const BUILDINGS = {
   granary: { name: '곡물 창고', cost: 34, tech: 'farming', food: 3, text: '식량 +3' },
   quarry: { name: '채석장', cost: 32, tech: 'stone', prod: 2, text: '생산 +2' },
   monument: { name: '기념비', cost: 26, tech: 'fire', cul: 2, text: '문화 +2' },
-  walls: { name: '성벽', cost: 50, tech: 'masonry', wall: 14, text: '도시 방어 강화' },
+  walls: { name: '성벽', cost: 50, tech: 'masonry', wall: 14, core: true, text: '도시 방어 강화. 도시를 둘러싸므로 칸을 차지하지 않음' },
   library: { name: '도서관', cost: 50, tech: 'writing', sci: 2, sciP: 25, text: '과학 +2, +25%' },
   shrine: { name: '성소', cost: 24, tech: 'ritual', faith: 2, text: '신앙 +2' },
   temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, faith: 2, text: '문화 +3, 신앙 +2' },
@@ -72,7 +72,7 @@ export const BUILDINGS = {
   station: { name: '기차역', cost: 220, tech: 'steam', prod: 4, gold: 5, text: '생산 +4, 금 +5' },
   factory: { name: '공장', cost: 260, tech: 'industry', prod: 7, prodP: 40, text: '생산 +7, +40%' },
   hospital: { name: '병원', cost: 260, tech: 'medicine', cap: 9, food: 4, text: '최대 인구 +9, 식량 +4' },
-  bunker: { name: '요새', cost: 240, tech: 'massarmy', wall: 40, text: '도시 방어 크게 강화' },
+  bunker: { name: '요새', cost: 240, tech: 'massarmy', wall: 40, core: true, text: '도시 방어 크게 강화. 도시를 둘러싸므로 칸을 차지하지 않음' },
   power: { name: '발전소', cost: 380, tech: 'electric', prod: 8, prodP: 40, text: '생산 +8, +40%' },
   museum: { name: '박물관', cost: 340, tech: 'ideology', cul: 14, culP: 30, text: '문화 +14, +30%' },
   lab: { name: '연구소', cost: 460, tech: 'computer', sci: 12, sciP: 50, text: '과학 +12, +50%' },
@@ -115,10 +115,10 @@ for (const k in GOVS) if (GOVS[k].tech) GOVS[k].era = TECH[GOVS[k].tech].era;
 for (const k in POLICIES) if (POLICIES[k].tech) POLICIES[k].era = TECH[POLICIES[k].tech].era;
 export const fxText = fx => Object.entries(fx).map(([k, v]) => `${EFFECTS[k]} ${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`).join(', ');
 
-// 종교: 창시할 때 교리 하나, 신학을 연구한 뒤 하나 더 고른다. 이 종교를 믿는 모든 국가가 효과를 받는다
+// 종교: 창시할 때 교리 하나, 신학을 연구한 뒤 하나 더 고른다. 이 종교를 믿는 모든 국가가 효과(fx)와 대가(bad)를 함께 받는다
 export const BELIEFS = {
-  harvest: { name: '풍요', fx: { food: 0.12 } }, diligence: { name: '근면', fx: { prod: 0.1 } }, pilgrim: { name: '순례', fx: { gold: 0.15 } }, wisdom: { name: '깨달음', fx: { sci: 0.12 } }, sacredart: { name: '성스러운 예술', fx: { cul: 0.18 } },
-  charity: { name: '자선', fx: { growth: 0.25 } }, holywar: { name: '성전', fx: { atk: 0.08, army: 0.08 } }, guardian: { name: '수호', fx: { wall: 0.2, heal: 0.5 } }, zeal: { name: '열정', fx: { spread: 0.35, faith: 0.15 } }, harmony: { name: '화합', fx: { rel: 0.3, faith: 0.1 } },
+  harvest: { name: '풍요', fx: { food: 0.12 }, bad: { prod: -0.08 } }, diligence: { name: '근면', fx: { prod: 0.1 }, bad: { growth: -0.18 } }, pilgrim: { name: '순례', fx: { gold: 0.15 }, bad: { wall: -0.18 } }, wisdom: { name: '깨달음', fx: { sci: 0.12 }, bad: { atk: -0.06 } }, sacredart: { name: '성스러운 예술', fx: { cul: 0.18 }, bad: { gold: -0.1 } },
+  charity: { name: '자선', fx: { growth: 0.25 }, bad: { gold: -0.12 } }, holywar: { name: '성전', fx: { atk: 0.08, army: 0.08 }, bad: { rel: -0.4, sci: -0.05 } }, guardian: { name: '수호', fx: { wall: 0.2, heal: 0.5 }, bad: { build: -0.15 } }, zeal: { name: '열정', fx: { spread: 0.35, faith: 0.15 }, bad: { sci: -0.1 } }, harmony: { name: '화합', fx: { rel: 0.3, faith: 0.1 }, bad: { army: -0.15 } },
 };
 // AI 난이도: 자원과 규칙은 모두 같고, 마음을 정하는 데 걸리는 시간만 다르다
 // think: 몇 틱마다 생각하는지, tech/build/faith: 고를 것이 생긴 뒤 망설이는 시간(초), slow: 정치, 외교, 구매를 살피는 간격의 배수
@@ -134,7 +134,7 @@ export const CULTURE_GOAL = 80000, SPEEDS = { fast: ['빠름', 1.5], normal: ['�
 const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, SPECIAL = {
   writing: [['교역로', '두 나라 모두 금과 과학을 법니다'], ['자원, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금을 주고받습니다']],
   kingship: [['동맹', '유효기한을 정해 함께 보고 함께 지킵니다. 세 나라까지'], ['보호국', '협박하거나 평화 협상에서 요구해 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
-  ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
+  ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다. 교리마다 좋은 점과 대가가 있습니다'], ['포교금지령', '우리 군대가 영토에 들어온 다른 종교의 선교사를 처형합니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
   sailing: [['바다 건너기', '육군과 개척자, 선교사는 배에 타야만 바다를 건넙니다. 갤리선 한 척에 5기까지 탑니다']], navigation: [['먼바다 건너기', '배가 깊은 바다로도 나갑니다. 범선 한 척에 10기까지 탑니다'], ['식민지', '협박하거나 평화 협상에서 요구해 식민지로 삼고, 그 도시에서 직접 만듭니다']],
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로

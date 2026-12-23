@@ -162,7 +162,7 @@ function house(e, s, i, rng, r, tall) {
   const h = s * (1.7 + rng.next() * 2.8) * tall, glass = i % 2; return [F(s, h, s, glass ? '#6fa8c9' : '#dfe5e8'), ...Array.from({ length: Math.round(h / 0.055) }, (_, k) => box(s * 1.02, 0.016, s * 1.02, 0, 0.035 + k * 0.055, 0, glass ? '#d8ecf5' : '#5f93b3')), box(s * 0.6, 0.03, s * 0.6, 0, h + 0.015, 0, i % 3 ? '#b9c3c8' : r)];
 }
 // ground(x, z): 도시 가운데를 0으로 본 땅 높이. 집마다 제자리 땅에 세운다
-export function cityGeometry(c, nat, era, ground = () => 0) { // 건물은 저마다 제 칸에 서고, 여기에는 관청과 집, 성벽만 둔다
+export function cityGeometry(c, nat, era, ground = () => 0, ring = null) { // 건물은 저마다 제 칸에 서고, 여기에는 관청과 집, 성벽만 둔다
   const rng = makeRng(c.tile + 5), parts = [], tall = 1 + Math.min(1, c.pop / 20), put = (list, x, z, r = 0, s = 1) => parts.push(...moved(list, x, ground(x, z), z, r, s)), wall = c.b.includes('walls') || c.b.includes('bunker');
   put(hall(c, nat, era), 0, 0, 0, 1.05);
   const inner = [30, 90, 150, 210, 270, 330], outer = [60, 0, 120, 180, 300, 240, 30, 150, 330, 210], spots = [...inner.map(a => [a, 0.33]), ...outer.map(a => [a, 0.55])]; // 90°가 앞(+z)
@@ -171,11 +171,13 @@ export function cityGeometry(c, nat, era, ground = () => 0) { // 건물은 저�
     const [deg, d] = spots[i], a = deg * PI / 180, x = Math.cos(a) * d, z = Math.sin(a) * d;
     const s = rng.range(0.115, 0.145); put(house(era, s, i, rng, nat.color, tall), x + rng.range(-0.02, 0.02), z, rng.range(-0.4, 0.4)); if (d > 0.4) put(house(era, s * 0.85, i + 1, rng, nat.color, tall * 0.8), Math.cos(a + 0.26) * (d - 0.02), Math.sin(a + 0.26) * (d - 0.02), rng.range(-0.4, 0.4));
   }
-  if (wall) for (let k = 0; k < 6; k++) { // 성벽: 모서리 탑과 톱니, 앞쪽에 성문
-    const R = 0.71, fort = c.b.includes('bunker'), a = k * PI / 3 + PI / 6, m = a + PI / 6, col = fort ? '#8b8f90' : '#bdb29b', hi = fort ? '#6d7274' : '#d2c8b2', x = Math.cos(a) * R, z = Math.sin(a) * R;
-    put([cyl(0.055, 0.065, 0.34, 8, 0, 0.07, 0, col), cyl(0.066, 0.06, 0.04, 8, 0, 0.25, 0, hi), fort ? box(0.03, 0.02, 0.13, 0, 0.28, 0, '#3f4446') : cyl(0, 0.06, 0.09, 8, 0, 0.315, 0, nat.color)], x, z, HALF - a);
-    const w = [box(R - 0.08, 0.24, 0.04, 0, 0.04, 0, col)]; for (let i = -3; i <= 3; i++) w.push(box(0.045, 0.035, 0.045, i * 0.088, 0.175, 0, hi)); if (m > 1 && m < 2.2) w.push(box(0.12, 0.13, 0.06, 0, 0.05, 0, DARK)); const q = R * Math.cos(PI / 6); put(w, Math.cos(m) * q, Math.sin(m) * q, HALF - m);
-  }
+  const wallAt = (fort, k, tall = 1) => { // 성벽: 모서리 탑과 톱니, 앞쪽에 성문. tall은 지어진 높이(0~1)
+    const raise = (list, ...at) => put(list.map(g => g.scale(1, tall, 1)), ...at), R = 0.71, a = k * PI / 3 + PI / 6, m = a + PI / 6, col = fort ? '#8b8f90' : '#bdb29b', hi = fort ? '#6d7274' : '#d2c8b2', x = Math.cos(a) * R, z = Math.sin(a) * R;
+    raise([cyl(0.055, 0.065, 0.34, 8, 0, 0.07, 0, col), cyl(0.066, 0.06, 0.04, 8, 0, 0.25, 0, hi), fort ? box(0.03, 0.02, 0.13, 0, 0.28, 0, '#3f4446') : cyl(0, 0.06, 0.09, 8, 0, 0.315, 0, nat.color)].slice(0, tall < 1 ? 1 : 3), x, z, HALF - a);
+    const w = [box(R - 0.08, 0.24, 0.04, 0, 0.04, 0, col)]; if (tall === 1) for (let i = -3; i <= 3; i++) w.push(box(0.045, 0.035, 0.045, i * 0.088, 0.175, 0, hi)); if (m > 1 && m < 2.2) w.push(box(0.12, 0.13, 0.06, 0, 0.05, 0, DARK)); const q = R * Math.cos(PI / 6); raise(w, Math.cos(m) * q, Math.sin(m) * q, HALF - m);
+    if (tall < 1) { const out = q + 0.09; put([...[-0.26, 0, 0.26].map(x => box(0.014, 0.4, 0.014, x, 0, 0, WOOD)), box(0.6, 0.014, 0.05, 0, 0.13, 0, WOOD), box(0.6, 0.014, 0.05, 0, 0.3, 0, WOOD)], Math.cos(m) * out, Math.sin(m) * out, HALF - m); } // 비계
+  };
+  for (let k = 0; k < 6; k++) { if (wall) wallAt(c.b.includes('bunker'), k); if (ring) wallAt(ring.id === 'bunker', k, Math.min(0.95, ring.k)); }
   if (c.capital) parts.push(...moved([paint(new THREE.OctahedronGeometry(0.05), '#ffd04a')], 0, 1.22, 0));
   parts.push(pole(1.18)); return mergeGeometries(parts);
 }

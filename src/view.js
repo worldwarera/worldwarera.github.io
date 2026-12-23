@@ -8,7 +8,7 @@ import { mergeGeometries } from './models.js'; import { skinned } from './skin.j
 import { center, cornerOffset, neighbor, tileAt, SQ3 } from './hex.js';
 import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
-import { UNITS, health } from './data.js'; import { worksOf } from './sim.js';
+import { UNITS, health } from './data.js'; import { worksOf, ringOf } from './sim.js';
 import { flagCanvas } from './flags.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
@@ -215,13 +215,14 @@ export function createView(canvas, sound) {
     for (const [m, i] of propAt.get(tile) ?? []) { if (m.isPoints) { m.geometry.attributes.position.setY(i, -99); m.geometry.attributes.position.needsUpdate = true; } else { m.setMatrixAt(i, zero); m.instanceMatrix.needsUpdate = true; } }
   }
   // 바뀐 도시와 국경만 다시 만든다
+  let ringRev = ''; const ringNow = c => { const r = c.owner === me || reveal ? ringOf(c) : null; return r && { id: r.id, k: Math.max(1, Math.ceil(r.k * 5)) / 5 }; }, ringSig = c => { const r = ringNow(c); return r ? c.id + r.id + r.k : ''; }; // 성벽은 다섯 단계로 올라간다
   function buildCities() {
     cityRev = G.cityRev; knownRev = G.knownRev[me]; const alive = new Set(), tiles = G.nations.map(() => []);
     for (const c of G.cities) {
       if (!knows(c)) continue; alive.add(c.id); tiles[c.owner].push(...c.territory); hideProps(c.tile);
-      const era = G.S[c.owner].era, sig = [c.owner, G.nations[c.owner].color, era, Math.min(16, c.pop), c.b, Object.values(c.at), G.nations[G.religions[c.r]?.p]?.color].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
+      const era = G.S[c.owner].era, ring = ringNow(c), sig = [ring?.id, ring?.k, c.owner, G.nations[c.owner].color, era, Math.min(16, c.pop), c.b, Object.values(c.at), G.nations[G.religions[c.r]?.p]?.color].join(), old = cityViews.get(c.id); if (old?.sig === sig) continue; if (old) dropCity(old);
       const o = center(G.map, c.tile); heights.level(c.tile, era >= 6 ? '#87888a' : era >= 4 ? '#a59a88' : '#b59c70'); const top = groundY(c.tile), nat = G.nations[c.owner], faith = G.nations[G.religions[c.r]?.p]?.color;
-      const m = new THREE.Mesh(cityGeometry(c, nat, era, (x, z) => surf(o.x + x, o.z + z) - top), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m);
+      const m = new THREE.Mesh(cityGeometry(c, nat, era, (x, z) => surf(o.x + x, o.z + z) - top, ring), propMat); m.position.set(o.x, top, o.z); m.castShadow = m.receiveShadow = true; const f = makeFlag(c.owner, 0.46, 1.14); m.add(f); root.add(m);
       const parts = c.b.filter(b => c.at[b] !== undefined).flatMap(b => { const q = center(G.map, c.at[b]), s = stand(c.at[b], b); return buildingParts(b, nat, era, faith).map(g => g.rotateY(s.r).translate(q.x - o.x, s.y - top, q.z - o.z)); }), land = parts.length ? new THREE.Mesh(mergeGeometries(parts), propMat) : null; if (land) { land.position.copy(m.position); land.castShadow = land.receiveShadow = true; root.add(land); }
       cityViews.set(c.id, { m, f, sig, land });
     }
@@ -392,7 +393,7 @@ export function createView(canvas, sound) {
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
     if (dressRev !== (G.dressRev ?? 0)) redress();
-    if (cityRev !== G.cityRev || knownRev !== G.knownRev[me]) buildCities(); moveWorks(); showPlots(place, hover);
+    const walled = G.cities.map(ringSig).join(); if (cityRev !== G.cityRev || knownRev !== G.knownRev[me] || walled !== ringRev) { ringRev = walled; buildCities(); } moveWorks(); showPlots(place, hover);
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
     for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += health(u); t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: health(u), sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }

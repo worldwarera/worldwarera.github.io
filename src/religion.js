@@ -1,7 +1,7 @@
 // 종교: 창시, 전파, 전도, 종교 승리. 규칙 계산은 방장 쪽에서만 돈다.
-import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD } from './data.js';
+import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD, UNITS } from './data.js';
 import { distance } from './hex.js';
-import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits } from './sim.js';
+import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits, fell, shotOf } from './sim.js';
 
 export const STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리'], FORM = ['교', '신앙', '교단', '의 길'];
 export const MARK = ['☀️', '🌙', '⭐', '🔥', '🌊', '🌳', '⚡', '🕊️', '👁️', '🌸', '🔔', '🐍', '🦅', '🐚', '🍃', '💠'];
@@ -47,15 +47,38 @@ export function religionCommand(G, p, cmd) {
     for (const c of citiesOf(G, p)) { convert(c, r, c === holy ? 100 : 60); settleCity(G, c); } s.creed = r; tally(G); sayAll(G, `${G.nations[p].name}: ${G.religions[r].icon} ${G.religions[r].name} 창시`); return '';
   }
   if (cmd.t === 'creed') { const r = Number.isInteger(cmd.r) && G.religions[cmd.r] ? cmd.r : cmd.r === -1 ? -1 : null; if (r === null) return '종교를 고르세요'; const why = creedProblem(G, p, r); if (why) return why; s.creed = r; s.creedAt = G.tick; tally(G); return ''; }
+  if (cmd.t === 'ban') { const why = banProblem(G, p); if (why) return why; s.ban = !!cmd.on; s.banAt = G.tick; if (!s.ban) for (const u of G.units) if (u.owner === p) u.hunt = 0; G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: 포교금지령을 ${s.ban ? '내렸습니다' : '거두었습니다'}`); }); return ''; }
   if (cmd.t === 'reform') { if (!belief) return '교리를 고르세요'; const why = reformProblem(G, p); if (why) return why; const r = G.religions[religionOf(G, p)]; if (r.b.includes(belief)) return '이미 고른 교리입니다'; s.faith -= reformCost; r.b.push(belief); G.nations.forEach((_, i) => remod(G, i)); sayAll(G, `${r.name}: 새 교리 ${BELIEFS[belief].name}`); return ''; }
   if (cmd.t === 'missionary') { const c = G.cities.find(x => x.id === cmd.city), why = missionaryProblem(G, p, c); if (why) return why; s.faith -= missionaryCost(G, p); const u = addUnit(G, 'missionary', p, c.tile); u.n = 3; u.r = c.r; indexUnits(G); return ''; }
   if (cmd.t === 'feast') { const why = feastProblem(G, p); if (why) return why; s.faith -= feastCost(G, p); s.feast = FEAST; remod(G, p); return ''; }
   return '잘못된 명령입니다';
 }
+// ---------- 포교금지령: 켜 두면 우리 군대가 영토에 들어온 다른 종교의 선교사를 처형한다 ----------
+export const BAN_WAIT = 30, BAN_REL = 12, BAN_OWNER = 20, BAN_REACH = 8; // 바꾸는 간격(초), 그 종교를 믿는 국가와 선교사를 보낸 국가의 호감 하락, 군대가 쫓아가는 거리
+export function banProblem(G, p) { if (!has(G, p, 'ritual')) return '제사 기술이 필요합니다'; const left = Math.ceil((G.S[p].banAt - G.tick) / SEC) + BAN_WAIT; return left > 0 ? `${left}초 뒤에 바꿀 수 있습니다` : ''; }
+export const heretic = (G, p, u) => u.kind === 'missionary' && u.owner !== p && u.r !== G.S[p].creed; // 국교와 다른 종교를 전하는 남의 선교사
+export const banned = (G, p, owner, r) => G.S[p].ban && owner !== p && r !== G.S[p].creed;
+export function banTick(G) { // 1초에 한 번
+  G.S.forEach((s, p) => {
+    if (!s.ban || !s.alive) return; const prey = G.units.filter(u => u.hp > 0 && !u.in && G.owner[u.tile] === p && heretic(G, p, u)), ours = G.units.filter(u => u.owner === p && u.hp > 0 && !u.in && UNITS[u.kind].str), guards = ours.filter(u => G.owner[u.tile] === p);
+    for (const m of prey) {
+      const near = guards.map(u => [distance(G.map, u.tile, m.tile), u]).sort((a, b) => a[0] - b[0] || a[1].id - b[1].id), hit = near.find(([d, u]) => d <= (UNITS[u.kind].range ?? 1))?.[1];
+      if (hit) { G.fx.push([G.tick, hit.tile, m.tile, shotOf(UNITS[hit.kind]), hit.id]); hit.last = m.last = G.tick; if (hit.path.length && hit.hunt === m.id) hit.path = hit.progress > 0 ? hit.path.slice(0, 1) : []; m.hp -= 34; if (m.hp <= 0) execute(G, p, m); continue; }
+      if (guards.some(u => u.hunt === m.id && u.path.length)) continue; // 가까이 없으면 쉬고 있는 부대 하나가 쫓아간다
+      const go = near.find(([d, u]) => d <= BAN_REACH && !UNITS[u.kind].dom && (u.hunt === m.id || !u.path.length && !u.hunt) && G.tick - u.last > 5 * SEC)?.[1]; if (go) { go.post ??= go.tile; go.hunt = m.id; if (!order(G, go, m.tile)) go.hunt = 0; }
+    }
+    for (const u of ours) if (u.hunt && !prey.some(m => m.id === u.hunt && m.hp > 0)) { u.hunt = 0; const back = u.post; u.post = undefined; if (back !== undefined && back !== u.tile && G.owner[back] === p) order(G, u, back); } else if (!u.hunt) u.post = undefined; // 끝나면 있던 자리로 돌아간다
+  });
+}
+function execute(G, p, m) {
+  const R = G.religions[m.r], cold = (i, v) => { G.S[i].rel[p] = Math.max(-100, G.S[i].rel[p] - v); }; let n = 0; fell(G, m); cold(m.owner, BAN_OWNER);
+  G.S.forEach((o, i) => { if (i === p || !o.alive || o.r !== m.r) return; n++; cold(i, BAN_REL); if (i !== m.owner) say(G, i, `${G.nations[p].name}에서 ${R.icon} ${R.name} 선교사를 처형했습니다`); });
+  say(G, m.owner, `${G.nations[p].name}의 포교금지령으로 우리 선교사가 처형됐습니다`); say(G, p, `${G.nations[m.owner].name}에서 온 ${R.icon} ${R.name} 선교사를 처형했습니다. 이 종교를 믿는 ${n}개국의 호감 −${BAN_REL}`);
+}
 export function preach(G, u, c) { // 도시 옆까지 가서 전도한다
   if (atWar(G, u.owner, c.owner)) return '전쟁 중인 국가에는 전도할 수 없습니다'; if (guarded(G, c, u.r)) return '성지는 그 종교를 만든 국가가 지키는 동안 바뀌지 않습니다'; if ((c.f[u.r] ?? 0) >= 90) return '이미 모두 이 종교를 믿습니다';
   if (distance(G.map, u.tile, c.tile) > 1) { if (!order(G, u, c.tile)) return '걸어서는 갈 수 없는 곳입니다. 바다 건너는 배에 태워 보내세요'; if (c.owner !== u.owner && u.path.at(-1) === c.tile) u.path.pop(); }
-  u.mission = c.id; return '';
+  if (banned(G, c.owner, u.owner, u.r) && G.S[u.owner].met.has(c.owner) && u.mission !== c.id) say(G, u.owner, `${G.nations[c.owner].name}: 포교금지령이 내려져 있습니다. 선교사가 처형될 수 있습니다`); u.mission = c.id; return '';
 }
 export function missions(G) { // 1초에 한 번
   for (const u of G.units.slice()) {

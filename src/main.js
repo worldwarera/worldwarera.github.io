@@ -29,7 +29,7 @@ let tutor = null, demo = null, demoAt = 0, demoCity = 0;
 function openDemo() {
   demo = createGame({ seed: newSeed(), size: 'normal', type: 'pangaea', speed: 'fast', players: 12 });
   demo.S.forEach((s, i) => { s.era = [7, 2, 5, 3, 6, 4, 1, 0][i % 8]; TECHS.forEach(t => t.era < s.era && s.techs.add(t.id)); s.gold = 300; remod(demo, i); });
-  for (const c of demo.cities) { const s = demo.S[c.owner]; c.pop = 6 + s.era; for (let i = 0; i < 3; i++) step(demo); c.territory = within(demo.map, c.tile, 2).filter(t => demo.owner[t] < 0 || demo.owner[t] === c.owner); c.territory.forEach(t => demo.owner[t] = c.owner); for (const k of Object.keys(BUILDINGS).filter(k => s.techs.has(BUILDINGS[k].tech)).slice(-9 - s.era)) { const t = bestSite(demo, c, k); if (t !== undefined) { c.b.push(k); c.at[k] = t; } } recalc(demo, c); }
+  for (const c of demo.cities) { const s = demo.S[c.owner]; c.pop = 6 + s.era; for (let i = 0; i < 3; i++) step(demo); c.territory = within(demo.map, c.tile, 2).filter(t => demo.owner[t] < 0 || demo.owner[t] === c.owner); c.territory.forEach(t => demo.owner[t] = c.owner); for (const k of Object.keys(BUILDINGS).filter(k => s.techs.has(BUILDINGS[k].tech)).slice(-9 - s.era)) { const t = bestSite(demo, c, k); if (BUILDINGS[k].core) c.b.push(k); else if (t !== undefined) { c.b.push(k); c.at[k] = t; } } recalc(demo, c); }
   demo.cityRev++; view.load(demo, 0, true); demoCity = -1; demoAt = 0;
 }
 function demoFrame(dt) {
@@ -254,7 +254,7 @@ let armT; function press(b) {
   else if (a === 'tc') { looked = v; if (!touch && !techProblem(G, me, v)) { sound.play('tech'); act({ t: 'research', tech: v }); } } else if (a === 'tl') { looked = v; paintAt = 0; setTimeout(() => document.querySelector(`.node[data-t="${v}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }), 250); }
   else if (a === 'ping') { const on = aiming !== 'ping'; if (panel) setPanel(''); city = 0; stack = -1; aiming = on ? 'ping' : false; } else if (a === 'pingkind') pingKind = v; else if (a === 'look') look(+v);
   else if (a === 'place') { const [, , id] = d.ui.split(':'), c = G.cities.find(x => x.id === +v); if (aiming?.id === id) aiming = false; else { aiming = { city: +v, id }; site = ''; const far = Math.max(...c.territory.map(t => distance(G.map, t, c.tile))); view.cam.tdist = Math.min(Math.max(view.cam.tdist, 9), 9 + far * 4); lookCity(c.tile); } plots = plotsOf(); }
-  else if (a === 'site') { const [, , id] = d.ui.split(':'), c = G.cities.find(x => x.id === +v); site = id; lookCity(c.at[id]); $('city').querySelector('.scroll')?.scrollTo(0, 0); }
+  else if (a === 'site') { const [, , id] = d.ui.split(':'), c = G.cities.find(x => x.id === +v); site = id; lookCity(c.at[id] ?? c.tile); $('city').querySelector('.scroll')?.scrollTo(0, 0); }
   else if (a === 'cityrally') aiming = aiming === +v ? false : +v;
   else if (a === 'find') findRes(v);
   else if (a === 'gather' && aiming?.id) aiming = false;

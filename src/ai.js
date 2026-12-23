@@ -1,7 +1,7 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
 import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, SEC } from './sim.js';
 import { taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
-import { guarded, openTo, religionOf, foundReligionProblem, reformProblem, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
+import { guarded, openTo, religionOf, foundReligionProblem, reformProblem, banned, banProblem, heretic, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
 import { tileYield, RESOURCES, isWater } from './mapgen.js';
 import { neighbors, within, distance } from './hex.js';
@@ -112,12 +112,13 @@ function taxi(G, p, m, units, ships, cities, idle, do_) {
   return [ship.id, who.id];
 }
 function religion(G, p, m, units, cities, do_) {
-  const s = G.S[p], st = m.style, r = religionOf(G, p), rank = Object.keys(BELIEFS).map(k => [worth(st, BELIEFS[k].fx) + G.rng.next() * 0.1, k]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
-  const majority = s.maj >= 0 && s.maj !== s.r ? s.maj : -1; if (r >= 0 && s.r !== r) do_({ t: 'creed', r }); else if (r < 0 && majority >= 0 && st.faith >= 0.5) do_({ t: 'creed', r: majority });
+  const s = G.S[p], st = m.style, r = religionOf(G, p), rank = Object.keys(BELIEFS).map(k => [worth(st, BELIEFS[k].fx) + worth(st, BELIEFS[k].bad) - G.religions.filter(R => R.b.includes(k)).length * 0.7 + G.rng.next() * 0.1, k]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  const majority = s.maj >= 0 && s.maj !== s.r ? s.maj : -1; if (r >= 0 && s.r !== r) do_({ t: 'creed', r }); else if (r < 0 && majority >= 0 && st.faith >= 0.5 && G.religions[majority].b.reduce((n, k) => n + worth(st, BELIEFS[k].fx) + worth(st, BELIEFS[k].bad), 0) > 0) do_({ t: 'creed', r: majority });
   // 신앙을 아끼는 나라만 종교를 만들고, 나머지는 퍼져 온 종교를 받아들이거나 무교로 남는다
   if (r < 0) { const few = G.religions.length < 2, want = st.faith >= (few ? 0.5 : 1) && s.r < 0 && G.religions.length < Math.max(2, Math.round(G.nations.length / 3)) && !foundReligionProblem(G, p); if (ripe(G, m, 'found', want, m.lv.faith + (st.faith < 1 ? 150 : st.faith < 2 ? 60 : 0)) && do_({ t: 'religion', id: rank[0] })) return; } else if (!reformProblem(G, p)) do_({ t: 'reform', id: rank.find(k => !G.religions[r].b.includes(k)) });
   const mine = units.filter(u => u.kind === 'missionary'), busy = c => mine.filter(u => u.mission === c.id).length; let goals = [];
-  if (r >= 0) goals = G.cities.filter(c => G.known[p].has(c.id) && c.r !== r && !atWar(G, p, c.owner) && busy(c) < 3 && !guarded(G, c, r));
+  if (r >= 0) goals = G.cities.filter(c => G.known[p].has(c.id) && c.r !== r && !atWar(G, p, c.owner) && busy(c) < 3 && !guarded(G, c, r) && !banned(G, c.owner, p, r));
+  if (s.creed >= 0 && !banProblem(G, p)) { const foes = G.units.filter(u => heretic(G, p, u) && G.owner[u.tile] === p && s.rel[u.owner] < 35).length; if (!s.ban && foes && st.aggr + (r >= 0 ? 0.7 : 0) >= 0.95 && G.rng.next() < 0.12 || s.ban && G.rng.next() < 0.004) do_({ t: 'ban', on: !s.ban }); } // 싸움을 즐기고 자기 종교를 아끼는 나라는 남의 선교사를 막는다
   const value = (c, tile) => distance(G.map, c.tile, tile) + (c.owner === p ? -8 : 0) + (G.S[c.owner].r === r ? 14 : 0) - (c.f[r] ?? 0) * 0.12 + (1 - openTo(G, c, r)) * 10;
   for (const u of mine) if (!u.mission && !u.path.length) { const list = goals.filter(c => u.r === r).sort((a, b) => value(a, u.tile) - value(b, u.tile)).slice(0, 4); if (u.in || u.over >= 0) { u.idle = (u.idle ?? 0) + 0.3; } else if (!list.some(c => lands(G)[c.tile] === lands(G)[u.tile] && preach(G, u, c) === '')) { u.idle = (u.idle ?? 0) + 1; const far = has(G, p, 'sailing') && list.find(c => lands(G)[c.tile] !== lands(G)[u.tile]); if (far) u.over = far.tile; } if (u.idle > 40) do_({ t: 'disband', unit: u.id }); }
   if (goals.length && mine.length < 1 + st.spread * 2 + s.era * 0.8) { const from = cities.filter(c => c.r === r && !missionaryProblem(G, p, c)).sort((a, b) => Math.min(...goals.map(g => value(g, a.tile))) - Math.min(...goals.map(g => value(g, b.tile))))[0]; if (from) { do_({ t: 'missionary', city: from.id }); return; } }
