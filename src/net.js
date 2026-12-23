@@ -1,9 +1,10 @@
 // 온라인 연결(PeerJS). 방을 만든 사람의 브라우저가 서버 역할을 한다.
+import { settleLooks } from './names.js';
 import { Peer } from 'peerjs';
 import { command, cleanOpts, createGame } from './sim.js';
 import { snapshotFor } from './sync.js';
 
-export const VERSION = '0.17.2', MAX_HUMANS = 8;
+export const VERSION = '0.17.3', MAX_HUMANS = 8;
 const PREFIX = 'worldwarera-', DEAD_MS = 30000, QUIET_MS = 20000; // 이만큼 소식이 없으면 끊긴 것으로 본다. 방장은 참가자보다 더 오래 기다린다
 const SIGNAL = ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']; // 연결 서버만 끊긴 경우. 이미 이어진 친구와는 계속 통한다
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -29,8 +30,8 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
   let G = null, code = newCode(), peer, closed = false, opened = false, settings = cleanOpts(opts), tries = 0, synced = Date.now();
   const send = (s, m) => { if (s.conn?.open) try { s.conn.send(m); } catch { /* 끊긴 연결은 아래에서 정리된다 */ } };
   const people = () => seats.map(s => ({ name: s.name, human: s.human }));
-  const looks = () => { settings.look = seats.map(s => s.look || 0).join('.'); };
-  const lobby = () => { looks(); seats.forEach((s, i) => send(s, { t: 'lobby', people: people(), you: i, opts: settings })); on.lobby(people(), settings); };
+  const looks = (last = -1) => { settleLooks(settings, seats.map(s => s.look || 0), last).forEach((v, i) => { seats[i].look = v; }); settings.look = seats.map(s => s.look).join('.'); }; // last: 방금 이름과 국기를 바꾼 자리
+  const lobby = last => { looks(last); seats.forEach((s, i) => send(s, { t: 'lobby', people: people(), you: i, opts: settings })); on.lobby(people(), settings); };
   const begin = s => { const i = seats.indexOf(s); s.sent = {}; send(s, { t: 'start', opts: G.opts, you: i, people: people(), fog: Array.from(G.fog[i]).join('') }); };
   const drop = (conn, quiet) => {
     const s = seats.find(x => x.conn === conn); if (!s) return; s.conn = null;
@@ -45,7 +46,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
     if (seats.some(s => s.conn === conn)) return;
     if (G) return no('이미 게임이 시작된 방입니다.');
     if (seats.length >= Math.min(MAX_HUMANS, settings.players)) return no('방이 가득 찼습니다.');
-    seats.push({ name: cleanName(m.name), token: id, conn, human: true, seen: Date.now(), look: cleanLook(m.look) }); lobby();
+    seats.push({ name: cleanName(m.name), token: id, conn, human: true, seen: Date.now(), look: cleanLook(m.look) }); lobby(seats.length - 1);
   }
   function open() {
     peer = new Peer(fixed ? fixedId(fixed) : PREFIX + code, peerOptions());
@@ -55,7 +56,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
       conn.on('data', m => {
         if (!m || typeof m !== 'object') return; const s = seats.find(x => x.conn === conn); if (s) s.seen = Date.now(); if (m.t === 'ping') { if (conn.open) conn.send({ t: 'pong' }); return; } // 대기실에서는 보낼 소식이 없으므로 대답이라도 해야 참가자가 끊긴 줄 알지 않는다
         if (m.t === 'hello') hello(conn, m);
-        else if (m.t === 'look' && s && !G) { s.look = cleanLook(m.look); lobby(); }
+        else if (m.t === 'look' && s && !G) { s.look = cleanLook(m.look); lobby(seats.indexOf(s)); }
         else if (m.t === 'cmd' && s && G) { const why = command(G, seats.indexOf(s), m.c); s.force = true; if (why) send(s, { t: 'msg', m: why }); }
       });
       conn.on('close', () => drop(conn)); conn.on('error', () => drop(conn));
@@ -65,7 +66,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
   open();
   return {
     set(o) { settings = cleanOpts(o); settings.players = Math.max(settings.players, seats.length); lobby(); },
-    look(n) { seats[0].look = cleanLook(n); lobby(); },
+    look(n) { seats[0].look = cleanLook(n); lobby(0); },
     start() { looks(); G = createGame(settings); seats.forEach(s => s.conn && begin(s)); return { G, people: people() }; },
     again() { G = null; for (let i = seats.length - 1; i > 0; i--) if (!seats[i].conn) seats.splice(i, 1); seats.forEach(s => { s.human = true; }); lobby(); }, // 같은 사람들과 대기실로
     isAI: p => !seats[p]?.human,

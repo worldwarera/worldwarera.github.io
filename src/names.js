@@ -45,9 +45,18 @@ export function makeNations(rng, count, look = '') {
     heads.add(name[0]);
     out.push({ id: out.length, name, full: name + ' ' + rng.pick(FORM), capital: word(rng, CITY), color: COLORS[out.length].main, sub: COLORS[out.length].sub, flag: flags[out.length] });
   }
+  // 다시 뽑은 자리는 처음 뽑힌 국가들만 보고 정한다. 다른 사람이 무엇을 다시 뽑았는지에 따라 달라지면 안 된다
+  const first = out.map(n => ({ ...n }));
   look.split('.').slice(0, count).forEach((v, i) => {
-    if (!+v) return; const r = makeRng(hashSeed('look/' + v)), rest = out.filter((_, k) => k !== i), n = out[i]; let name; do name = word(r, TAIL); while (rest.some(o => o.name[0] === name[0]));
-    const colors = COLORS.filter(c => !rest.some(o => o.color === c.main)), arts = [...Array(FLAG_COUNT).keys()].filter(f => !rest.some(o => o.flag === f)), c = r.pick(colors); Object.assign(n, { name, full: name + ' ' + r.pick(FORM), capital: word(r, CITY), color: c.main, sub: c.sub, flag: r.pick(arts) });
+    if (!+v) return; const r = makeRng(hashSeed('look/' + v)), rest = first.filter((_, k) => k !== i); let name; do name = word(r, TAIL); while (rest.some(o => o.name[0] === name[0]));
+    const c = r.pick(COLORS.filter(c => !rest.some(o => o.color === c.main))), arts = [...Array(FLAG_COUNT).keys()].filter(f => !rest.some(o => o.flag === f)); Object.assign(out[i], { name, full: name + ' ' + r.pick(FORM), capital: word(r, CITY), color: c.main, sub: c.sub, flag: r.pick(arts) });
   });
+  return out;
+}
+export const nationsOf = o => makeNations(makeRng(hashSeed(o.seed + '/nations')), o.players, o.look);
+// 다시 뽑은 자리끼리 이름 첫 글자, 색, 도안이 겹치면 last 자리(방금 바꾼 사람)의 번호를 다음으로 넘긴다. 다른 자리는 그대로 둔다
+export function settleLooks(o, looks, last = -1) {
+  const out = looks.slice(), order = looks.map((_, i) => i).filter(i => i !== last); if (last >= 0 && last < looks.length) order.push(last); const done = [];
+  for (const i of order) { for (let n = 0; out[i] && n < 500; n++) { const ns = nationsOf({ ...o, look: out.join('.') }), a = ns[i]; if (!done.some(k => ns[k].name[0] === a.name[0] || ns[k].color === a.color || ns[k].flag === a.flag)) break; out[i] = out[i] % 999998 + 1; } done.push(i); }
   return out;
 }

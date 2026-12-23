@@ -6,7 +6,7 @@ import { diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; im
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
-import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations } from '../src/names.js'; import { makeRng } from '../src/rng.js';
+import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 test('육각 좌표 왕복과 방향', () => {
   const g = { w: 20, h: 15 };
@@ -403,3 +403,7 @@ test('보호국의 외교 화면 위쪽에 독립 지원 요청이 보인다', (
   const G = world('pleaui'), html = p => diplomacyHtml(G, p, [], '', null); assert.doesNotMatch(html(1), /독립 지원 요청/); for (const k of ['protect', 'colony']) { bind(G, 0, 1, k); assert.match(html(1), /class="pleas"><button data-do/); assert.ok(html(1).indexOf('class="pleas"') < html(1).indexOf('국가 순위')); }
 });
 test('가이드는 다음에 할 기술 2개만 추천한다', () => { const G = createGame(opt('two')); assert.equal(techHtml(G, 0, '', false, 'science').match(/class="rec"/g).length, 2); });
+test('여럿이 다시 뽑아도 방금 바꾼 사람의 국가만 바뀌고, 서로 겹치지 않는다', () => {
+  const rng = makeRng(7), show = n => [n.name, n.full, n.capital, n.color, n.flag].join(); for (const players of [8, 12, 16]) { const o = { seed: 'many' + players, players }; let looks = Array(8).fill(0), was = nationsOf({ ...o, look: looks.join('.') });
+    for (let k = 0; k < 150; k++) { const i = rng.int(8); looks[i] = 1 + rng.int(999997); looks = settleLooks(o, looks, i); const now = nationsOf({ ...o, look: looks.join('.') }); now.forEach((n, j) => { if (j !== i) assert.equal(show(n), show(was[j])); }); assert.notEqual(now[i].name, was[i].name); for (const f of [n => n.name[0], n => n.color, n => n.flag]) assert.equal(new Set(now.map(f)).size, players); was = now; } }
+});
