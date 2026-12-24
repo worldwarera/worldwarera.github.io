@@ -30,7 +30,7 @@ export function createView(canvas, sound) {
 
   const U = { uFog: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLines: { value: 1 }, uFogColor: { value: new THREE.Color(FOG_COLOR) } };
   const cam = { x: 0, z: 0, dist: 17, yaw: 0, tx: 0, tz: 0, tdist: 17, tyaw: 0 };
-  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
+  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, redRings = [], hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
   function fogged(material, { grid = false, water = false, rig = null, tex = false } = {}) {
@@ -352,7 +352,7 @@ export function createView(canvas, sound) {
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
     U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true }, { tex: true }); works = new Map(); worker = {}; crane = null; treeSig = plotSig = ''; plots = null;
     dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
-    rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
+    rings = []; redRings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
     rallyLine = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#ff2a1c', depthTest: false, transparent: true, side: THREE.DoubleSide })); rallyLine.renderOrder = 6; rallyLine.frustumCulled = false; rallyLine.visible = false; rallyKey = ''; rallyRing = ring('#ff2a1c', 0.78, 0.95, 0.95);
     root.add(hoverRing, pathLine, rallyLine, rallyRing);
@@ -395,7 +395,7 @@ export function createView(canvas, sound) {
     if (dressRev !== (G.dressRev ?? 0)) redress();
     const walled = G.cities.map(ringSig).join(); if (cityRev !== G.cityRev || knownRev !== G.knownRev[me] || walled !== ringRev) { ringRev = walled; buildCities(); } moveWorks(); showPlots(place, hover);
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
-    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
+    const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)), hot = new Set((G.battles ?? []).flatMap(b => b.t ?? [])); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
     for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += health(u); t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: health(u), sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
     for (const u of G.units) {
       if (u.in) continue; alive.add(u.id); const seen = u.owner === me && !reveal || sees(u.tile); let v = unitViews.get(u.id); if (!v && !seen) continue;
@@ -418,10 +418,12 @@ export function createView(canvas, sound) {
       m.position.set(x, p.y, z); if (dom === 'air') m.position.y += Math.sin(U.uTime.value * 2 + u.id) * 0.05;
       if (d !== null) { d -= m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); m.rotation.y += d * ease(dom === 'sea' ? 5 : 11); }
       const hp = many > 1 ? team.hp / many : health(u), lift = dom === 'air' ? 1.95 : 0.82, zoom = Math.max(1, cam.dist / 16); if (many > 1 && nth === 0) { const tm = tagMat(u.owner, many); if (!v.tag) root.add(v.tag = new THREE.Sprite(tm)); v.tag.material = tm; v.tag.renderOrder = 8; v.tag.visible = true; v.tag.position.set(cx, p.y + lift + 0.3 * zoom, cz); v.tag.scale.set(0.5 * zoom, 0.28 * zoom, 1); }
-      if ((hp < 0.99 || (many > 1 ? team.sel : sel.has(u.id))) && (many < 2 || nth === 0)) { v.bar.visible = true; const h = Math.max(0.02, hp), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); many > 1 ? v.bar.position.set(cx, p.y + lift, cz) : v.bar.position.set(x, m.position.y + lift, z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(zoom); }
+      if ((hp < 0.99 && !hot.has(u.tile) || (many > 1 ? team.sel : sel.has(u.id))) && (many < 2 || nth === 0)) { v.bar.visible = true; const h = Math.max(0.02, hp), g = v.bar.children[1]; g.material = barMats[h > 0.6 ? 1 : h > 0.3 ? 2 : 3]; g.scale.set(0.48 * h, 0.038, 1); g.position.x = -0.24 * (1 - h); many > 1 ? v.bar.position.set(cx, p.y + lift, cz) : v.bar.position.set(x, m.position.y + lift, z); v.bar.quaternion.copy(camera.quaternion); v.bar.scale.setScalar(zoom); }
       if (many > 1 ? team.sel && nth === 0 : sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(many > 1 ? cx : x, p.y + 0.06, many > 1 ? cz : z); r.scale.setScalar((many > 1 ? 0.95 : 0.6) + Math.sin(U.uTime.value * 4) * 0.02); }
     }
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
+    let redN = 0; for (const b of G.battles ?? []) for (const t of [b.a, b.b]) { let r = redRings[redN]; if (!r) { redRings.push(r = ring('#ff3b28', 0.86, 0.98, 0.9)); root.add(r); } redN++; const o = center(G.map, t); r.visible = reveal || sees(t); r.position.set(o.x, groundY(t) + 0.05, o.z); r.material.opacity = 0.7 + Math.sin(U.uTime.value * 5) * 0.2; } // 싸우는 두 칸의 붉은 테두리
+    for (let i = redN; i < redRings.length; i++) redRings[i].visible = false;
     for (const [id, v] of unitViews) if (!alive.has(id)) {
       unitViews.delete(id); if (!doomed.has(id) || !v.m.visible || corpses.length > 40) { dropUnit(v); continue; }
       const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.tag) root.remove(v.tag); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });

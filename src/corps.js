@@ -63,7 +63,7 @@ export function drive(G, p, all, job, st) {
   const T = job.target, d = u => distance(map, u.tile, T.tile), wait = prepLeft(G, p, T.owner), home = job.rally ?? nearCity(G, p, T.tile)?.tile ?? ok[0].tile; st.at ??= G.tick; st.phase ??= 'gather'; const to = ph => { st.phase = ph; st.at = G.tick; };
   const part = (t, r) => ok.filter(u => distance(map, u.tile, t) <= r).length / ok.length, late = (G.tick - st.at) / SEC;
   if (st.phase === 'gather') {
-    if (!wait && (ok.filter(u => d(u) <= 5).length / ok.length >= 0.7 || part(home, 4) >= 0.8 || late > 60 && part(home, 5) >= 0.4 || late > 120)) { const path = d({ tile: home }) > 7 ? findPath(G, p, 'warrior', home, T.tile) : []; st.stage = path.length > 7 ? path[path.length - 5] : -1; to(st.stage >= 0 && part(T.tile, 6) < 0.6 ? 'march' : 'storm'); }
+    if (!wait && (ok.filter(u => d(u) <= 5).length / ok.length >= 0.7 || part(home, 4) >= 0.8 || late > 25 && part(home, 5) >= 0.4 || late > 60)) { const path = d({ tile: home }) > 7 ? findPath(G, p, 'warrior', home, T.tile) : []; st.stage = path.length > 7 ? path[path.length - 5] : -1; to(st.stage >= 0 && part(T.tile, 6) < 0.6 ? 'march' : 'storm'); }
     else { const l = ok.filter(u => idle(u) && distance(map, u.tile, home) > 4 && d(u) > 3); if (l.length) send(G, l, home); chase(ok, 2); return; }
   }
   if (st.phase === 'march') { if (part(st.stage, 3) >= 0.75 || late > 70) to('storm'); else { const rest = chase(ok, 2), l = rest.filter(u => idle(u) && distance(map, u.tile, st.stage) > 3 && d(u) > 4); if (l.length) send(G, l, st.stage); return; } }

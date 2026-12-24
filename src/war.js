@@ -69,8 +69,9 @@ export const sideOf = (G, p, foe) => { const l = []; for (const t of within(G.ma
 export function battles(G) {
   const hot = new Map(), out = [], used = new Set(); for (const u of G.units) if (line(u) && G.tick - u.last < 6 * SEC && !(u.rout > G.tick)) hot.set(u.tile, [...(hot.get(u.tile) ?? []), u]); const pairs = [];
   for (const [t, l] of hot) { const p = l[0].owner, reach = Math.max(...l.map(u => UNITS[u.kind].range ?? 1)); for (const x of within(G.map, t, reach)) { if (x === t) continue; const c = G.cityAt.get(x), foe = hot.get(x)?.find(u => clash(G, p, u.owner)), d = distance(G.map, t, x); if (c && clash(G, p, c.owner) && G.tick - c.last < 6 * SEC) pairs.push([d - 0.5, t, x, p, c.owner, c]); else if (foe && t < x) pairs.push([d, t, x, p, foe.owner, null]); } }
+  const old = new Set((G.battles ?? []).map(b => b.a + '/' + b.b)); for (const x of pairs) if (old.has(x[1] + '/' + x[2])) x[0] -= 2; // 보이던 전투를 그대로 이어서 보여 준다
   pairs.sort((a, b) => a[0] - b[0] || hot.get(b[1]).length - hot.get(a[1]).length); for (const [, a, b, p, q, c] of pairs) { if (used.has(b) || used.has(a) || out.length > 40) continue; used.add(a); used.add(b); for (const [t, l] of hot) if (l[0].owner === p && distance(G.map, t, b) <= (UNITS[l[0].kind].range ?? 1)) used.add(t); else if (l[0].owner === q && distance(G.map, t, a) <= (UNITS[l[0].kind].range ?? 1)) used.add(t);
-    const A = sum(G, sideOf(G, p, b), b), B = sum(G, sideOf(G, q, a), a) + (c && !c.broke ? cityStr(G, c) * 0.02 * c.hp / 100 : 0); out.push({ a, b, p, q, k: Math.round(A / (A + B + 0.01) * 100) / 100, ...(c ? { c: c.id } : {}) }); }
+    const A = sum(G, sideOf(G, p, b), b), B = sum(G, sideOf(G, q, a), a) + (c && !c.broke ? cityStr(G, c) * 0.02 * c.hp / 100 : 0); out.push({ a, b, p, q, t: [...new Set([...sideOf(G, p, b), ...sideOf(G, q, a)].map(u => u.tile))], k: Math.round(A / (A + B + 0.01) * 100) / 100, ...(c ? { c: c.id } : {}) }); }
   return out;
 }
 // 전투 막대를 눌렀을 때 보여 줄 까닭

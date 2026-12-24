@@ -11,7 +11,7 @@ import { EVENTS, fill, stale, MOODS, moodOf, moodWhy, ANGRY, WARN, ROLES, ROLE_W
 import { feastGold, feastProblem } from './religion.js';
 
 const FACE = ['😠', '😐', '😊'], secs = (G, t) => Math.max(0, Math.ceil((t - G.tick) / SEC));
-export const moodTag = c => `<span class="mood m${moodOf(c)}">${FACE[moodOf(c)]} ${MOODS[moodOf(c)]}</span>`;
+export const moodTag = c => `<span class="joyt m${moodOf(c)}">${FACE[moodOf(c)]} ${MOODS[moodOf(c)]}</span>`;
 export const riotLeft = c => !c.riot && (c.anger ?? 0) >= WARN - 60 && moodOf(c) === 0 ? ANGRY - c.anger : 0; // 반란까지 남은 시간
 
 // ---------- 전쟁 지지도 ----------
@@ -65,5 +65,5 @@ export function corpsAsk(G, me) {
 // ---------- 전투 막대 ----------
 export const battleHtml = (G, me, b) => { const mine = b.p === me || b.q === me, k = b.q === me ? 1 - b.k : b.k, [l, r] = b.q === me ? [b.q, b.p] : [b.p, b.q], c = b.c && G.cities.find(x => x.id === b.c); return `<b class="x">⚔️</b><span class="bb">${flagSvg(G.nations[l])}<i style="--k:${(k * 100).toFixed(0)}%;--a:${G.nations[l].color};--b:${G.nations[r].color}"></i>${flagSvg(G.nations[r])}</span>${c ? `<small>${c.broke ? '방어 무너짐' : `도시 방어 ${Math.ceil(c.hp)}`}</small>` : mine ? `<small>${k > 0.6 ? '유리' : k < 0.4 ? '불리' : '비슷'}</small>` : ''}`; };
 export function whyHtml(G, me, b) {
-  const l = whyBattle(G, b); if (b.q === me) l.reverse(); const k = b.q === me ? 1 - b.k : b.k; return `<header><b>전투</b><small>${k > 0.6 ? '왼쪽이 유리합니다' : k < 0.4 ? '오른쪽이 유리합니다' : '힘이 비슷합니다'}</small><button data-ui="why" aria-label="닫기">✕</button></header><div class="sides">${l.map(x => `<section>${flagSvg(G.nations[x.p])}<b>${G.nations[x.p].name}</b><p>${Object.entries(x.kinds).map(([k, n]) => `${UNITS[k].name} ${n}`).join(', ') || (b.c ? '도시 방어만 남음' : '물러나는 중')}</p>${x.hp ? `<small>남은 체력 ${Math.round(x.hp * 100)}%</small>${bar(x.hp, 'hp')}` : ''}<ul>${x.good.map(t => `<li>${t}</li>`).join('')}</ul></section>`).join('')}</div>`;
+  const l = whyBattle(G, b); if (b.q === me) l.reverse(); const k = b.q === me ? 1 - b.k : b.k; return `<header><b>전투</b><small>${k > 0.6 ? '왼쪽이 유리합니다' : k < 0.4 ? '오른쪽이 유리합니다' : '힘이 비슷합니다'}</small><button data-ui="why" aria-label="닫기">✕</button></header><div class="sides">${l.map(x => `<section>${flagSvg(G.nations[x.p])}<b>${G.nations[x.p].name}</b><p>${Object.entries(x.kinds).map(([k, n]) => `${UNITS[k].name} ${n}`).join(', ') || (b.c ? '도시 방어만 남음' : '물러나는 중')}</p>${x.hp ? `<small>남은 체력 ${Math.min(100, Math.round(x.hp * 100))}%</small>${bar(x.hp, 'hp')}` : ''}<ul>${x.good.map(t => `<li>${t}</li>`).join('')}</ul></section>`).join('')}</div>`;
 }

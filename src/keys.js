@@ -2,7 +2,7 @@
 const LIST = [
   ['화면 움직이기', [['up', '위로', 'KeyW'], ['down', '아래로', 'KeyS'], ['left', '왼쪽으로', 'KeyA'], ['right', '오른쪽으로', 'KeyD'], ['turnL', '왼쪽으로 돌리기', 'KeyQ'], ['turnR', '오른쪽으로 돌리기', 'KeyE'], ['home', '수도로 이동', 'Space'], ['grid', '칸 테두리 켜고 끄기', 'KeyL']]],
   ['유닛', [['found', '도시 세우기 (개척자)', 'KeyB'], ['army', '모든 군대 고르기', 'KeyF'], ['gather', '군대 모으기', 'KeyG'], ['split', '반으로 나누기', 'KeyX'], ['idle', '쉬는 유닛 찾기', 'Tab'], ['ping', '동맹에게 핑 찍기', 'KeyZ']]],
-  ['창 열기', [['tech', '기술', 'KeyT'], ['pol', '정치', 'KeyP'], ['dip', '외교', 'KeyN'], ['rel', '종교', 'KeyR'], ['win', '승리 조건', 'KeyV'], ['mine', '내 국가', 'KeyC'], ['help', '도움말', 'KeyH']]],
+  ['창 열기', [['tech', '기술', 'KeyT'], ['pol', '정치', 'KeyP'], ['home2', '내정', 'KeyI'], ['army2', '군단', 'KeyO'], ['dip', '외교', 'KeyN'], ['rel', '종교', 'KeyR'], ['win', '승리 조건', 'KeyV'], ['mine', '내 국가', 'KeyC'], ['help', '도움말', 'KeyH']]],
 ];
 const ALL = LIST.flatMap(g => g[1]), NAME = Object.fromEntries(ALL.map(([id, n]) => [id, n])), MODS = ['Shift', 'Ctrl', 'Alt'], PROP = { Shift: 'shiftKey', Ctrl: 'ctrlKey', Alt: 'altKey' };
 const fresh = () => ({ keys: Object.fromEntries(ALL.map(([id, , c]) => [id, c])), swap: false, mod: 'Shift' });

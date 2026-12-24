@@ -10,9 +10,9 @@ import { isRebel, sway } from './war.js';
 // ---------- 민심 ----------
 export const MOODS = ['불만', '보통', '만족'], moodOf = c => (c.joy ?? 0) >= 2 ? 2 : (c.joy ?? 0) <= -2 ? 0 : 1, ANGRY = 180, WARN = 120, CALM = 300, SOOTHE_WAIT = 300;
 export function moodWhy(G, c) { // 민심을 올리고 내리는 까닭들 [글, 점수]
-  const s = G.S[c.owner], out = [], add = (t, v) => { if (Math.abs(v) >= 0.1) out.push([t, Math.round(v * 10) / 10]); }; let n = 0; for (const b of c.b) if (BUILDINGS[b].cul || BUILDINGS[b].faith) n++; add('문화·종교 건물', Math.min(2.4, n * 0.6));
+  const s = G.S[c.owner], out = [], add = (t, v) => { if (Math.abs(v) >= 0.1) out.push([t, Math.round(v * 10) / 10]); }; let n = 0; for (const b of c.b) if (BUILDINGS[b].cul || BUILDINGS[b].faith) n++; add('문화·종교 건물', Math.min(1.8, n * 0.5));
   if (s.r >= 0 && c.r >= 0) add(c.r === s.r ? '국교를 믿음' : '국교와 다른 종교', c.r === s.r ? 1 : -1); add('주둔군', Math.min(1.5, G.units.reduce((a, u) => a + (u.owner === c.owner && !u.in && u.tile === c.tile && soldier(u)), 0) * 0.5));
-  add('특산 자원', Math.min(1.2, new Set(c.territory.map(t => G.map.resource[t]).filter(r => r && RESOURCES[r].era <= s.era)).size * 0.4)); add('너무 많은 인구', -Math.max(0, c.pop - 5) * 0.3); add('도시가 많은 나라', -Math.min(1.5, Math.max(0, citiesOf(G, c.owner).length - 4) * 0.15)); const cap = capOf(G, c.owner); if (cap && cap !== c) add('수도와 먼 거리', -Math.min(1.5, Math.max(0, distance(G.map, cap.tile, c.tile) - 8) * 0.15)); if (!cap) add('수도를 잃음', -1);
+  add('특산 자원', Math.min(1.2, new Set(c.territory.map(t => G.map.resource[t]).filter(r => r && RESOURCES[r].era <= s.era)).size * 0.4)); add('너무 많은 인구', -Math.max(0, c.pop - 4) * 0.35); add('도시가 많은 나라', -Math.min(1.5, Math.max(0, citiesOf(G, c.owner).length - 4) * 0.15)); const cap = capOf(G, c.owner); if (cap && cap !== c) add('수도와 먼 거리', -Math.min(1.5, Math.max(0, distance(G.map, cap.tile, c.tile) - 8) * 0.15)); if (!cap) add('수도를 잃음', -1);
   if (c.home !== c.owner && c.took !== undefined) add('새로 차지한 땅', -3 * Math.max(0, 1 - (G.tick - c.took) / (420 * SEC))); add('낮은 전쟁 지지도', s.sup < 20 ? -2 : s.sup < 40 ? -1 : 0); if (s.feast) add('축제', 1.5); add('최근에 있었던 일', c.lift ?? 0); return out;
 }
 export const cheer = (c, v) => { c.lift = Math.max(-5, Math.min(5, (c.lift ?? 0) + v)); c.joy = Math.max(-6, Math.min(6, (c.joy ?? 0) + v)); };
@@ -41,7 +41,7 @@ const levy = (G, p) => ['mech', 'infantry', 'rifleman', 'musketeer', 'pikeman', 
 function beside(G, kind, c, R) { const l = t => G.at.get(t) ?? []; return within(G.map, c.tile, 3).filter(t => t !== c.tile && canEnter(G, R, kind, t) && !G.cityAt.get(t) && l(t).every(u => u.owner === R && u.kind === kind) && l(t).length < packOf(kind)).sort((a, b) => distance(G.map, a, c.tile) - distance(G.map, b, c.tile) || l(b).length - l(a).length)[0] ?? -1; }
 function raise(G, R, p, c, n) { const kind = levy(G, p); for (let i = 0; i < n; i++) { const t = beside(G, kind, c, R); if (t < 0) break; const u = addUnit(G, kind, R, t); G.at.set(t, [...(G.at.get(t) ?? []), u]); } }
 export function revolt(G, p, c) {
-  const R = rebelSlot(G, p), s = G.S[R], first = !s.alive; if (first) { Object.assign(s, { alive: true, st: {}, since: {}, war: new Set() }); s.techs = new Set(G.S[p].techs); s.era = G.S[p].era; remod(G, R); } engage(G, p, R); c.riot = true; c.anger = 0; raise(G, R, p, c, Math.max(1, Math.min(6, Math.floor(c.pop / 4)))); indexUnits(G); updateFog(G, R);
+  const R = rebelSlot(G, p), s = G.S[R], first = !s.alive; if (first) { Object.assign(s, { alive: true, st: {}, since: {}, war: new Set() }); s.techs = new Set(G.S[p].techs); s.era = G.S[p].era; remod(G, R); } engage(G, p, R); c.riot = true; c.anger = 0; c.hp *= 0.6; raise(G, R, p, c, Math.min(8, 2 + Math.floor(c.pop / 3))); indexUnits(G); updateFog(G, R);
   say(G, p, { k: 'riot', o: R, city: c.id }); for (let i = 0; i < G.S.length; i++) if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}의 ${c.name}에서 반란`); if (G.tally) G.tally.riots = (G.tally.riots ?? 0) + 1;
 }
 function rebelTick(G, R) { // 2초에 한 번. 모든 반란군이 가장 약한 도시로 함께 간다

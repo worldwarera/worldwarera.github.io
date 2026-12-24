@@ -445,11 +445,13 @@ function fight(G) {
 }
 
 // ---------- 진행 ----------
+// 스스로 움직이는 부대는 맞붙은 적을 두고 다른 데로 가지 않는다. 직접 움직인 유닛은 언제든 뺄 수 있다
+const locked = (G, u) => (u.corps ? !u.hand : isRebel(G, u.owner) || !!G.bots?.has(u.owner)) && !(u.rout > G.tick) && !UNITS[u.kind].dom && G.S[u.owner].war.size > 0 && within(G.map, u.tile, UNITS[u.kind].range ?? 1).some(t => t !== u.tile && G.fog[u.owner][t] === 2 && G.at.get(t)?.some(o => UNITS[o.kind].str && !UNITS[o.kind].dom && !o.in && !(o.rout > G.tick) && clash(G, u.owner, o.owner)));
 export function step(G) {
   if (G.over) return new Set(); G.tick++; const dirty = new Set(), heads = new Map(), into = G.into = new Map(), enter = (u, t) => { const l = into.get(t); if (l) l.push(u); else into.set(t, [u]); }; indexUnits(G); for (const u of G.units) if (u.progress > 0 && u.path.length && !u.in) enter(u, u.path[0]); // into: 그 칸으로 들어서는 중인 유닛
   for (const u of G.units) {
     const boss = u.g && u.path.length ? heads.get(u.g + '/' + u.tile) : null; if (boss && boss.goal === u.goal) { if (u.tile !== boss.u.tile) { dirty.add(u.owner); if (UNITS[u.kind].hold) for (const x of cargo(G, u)) x.tile = boss.u.tile; } u.tile = boss.u.tile; u.path = boss.u.path.slice(); u.progress = boss.u.progress; u.halt = boss.u.halt; u.plan = boss.u.plan?.slice(); u.goal = boss.u.goal; continue; } // 같은 부대는 맨 앞 유닛과 똑같이 움직인다
-    if (!u.path.length) continue; if (u.g) heads.set(u.g + '/' + u.tile, { u, goal: u.goal }); const next = u.path[0]; if (!u.progress && gate(G, u, next)) continue;
+    if (!u.path.length) continue; if (!u.progress && G.tick - u.last < 2 * SEC && locked(G, u)) { u.path = []; u.plan = null; continue; } if (u.g) heads.set(u.g + '/' + u.tile, { u, goal: u.goal }); const next = u.path[0]; if (!u.progress && gate(G, u, next)) continue;
     if (!canEnter(G, u.owner, u.kind, next) || (foreignCity(G, u.owner, next) && UNITS[u.kind].dom !== 'air' && !clash(G, u.owner, G.cityAt.get(next).owner)) || closed(G, u, next) && G.owner[next] !== G.owner[u.tile]) { u.progress = 0; u.path = next === u.goal ? [] : findPath(G, u.owner, u.kind, u.tile, u.goal); if (u.path[0] === next) u.path = []; continue; }
     const d = UNITS[u.kind];
     if (G.S[u.owner].war.size && d.dom !== 'air') { if (hostileAt(G, u.owner, next)) { u.progress = 0; u.halt = G.tick; if (!d.str) u.path = []; continue; } if (d.range && G.tick - u.last < 3 * SEC && G.cityAt.get(u.goal) && distance(G.map, u.tile, u.goal) <= d.range) { u.progress = 0; u.path = []; continue; } } // 적이 막고 있으면 싸운다
