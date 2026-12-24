@@ -3,7 +3,7 @@
 import { distance, within } from './hex.js';
 import { isWater, landsOf } from './mapgen.js';
 import { UNITS } from './data.js';
-import { SEC, order, canEnter, hostileAt, foreignCity } from './sim.js';
+import { SEC, order, findPath, canEnter, hostileAt, foreignCity } from './sim.js';
 
 export const soldier = u => UNITS[u.kind].str > 0 && u.kind !== 'scout'; // 정찰병, 개척자, 선교사는 어느 칸에나 함께 설 수 있다
 export const packOf = kind => UNITS[kind].pack ?? 10;
@@ -36,14 +36,16 @@ function march(G, squad, plan) { // 흩어져 있으면 먼저 한 칸에 모인
 export function send(G, list, to) { // 부대로 나눠 저마다 다른 칸으로 보낸다. 적을 노리면 둘레에 자리를 잡고 싸운다
   const p = list[0].owner, { map } = G, foe = (G.fog[p][to] === 2 || G.known[p].has(G.cityAt.get(to)?.id)) && hostileAt(G, p, to), home = G.cityAt.get(to)?.owner === p; let ok = 0;
   const army = list.filter(soldier); for (const u of list) if (!soldier(u) && order(G, u, to)) ok++; if (!army.length) return ok;
+  const ways = new Map(), door = (kind, here, r) => { // 걸어가는 길이 싸울 거리에 처음 닿는 칸. 직선으로 가까운 칸을 고르면 산이나 물 때문에 도시를 빙 돌아가게 된다
+    if (distance(map, here, to) <= r) return here; const k = here + kind; if (!ways.has(k)) ways.set(k, findPath(G, p, kind, here, to)); return ways.get(k).find(t => distance(map, t, to) <= r) ?? here; };
   const m = crowds(G, p, army), far = s => distance(map, s[0].tile, to), wide = !!foe && !G.cityAt.get(to) && army.every(u => u.corps ? !u.hand : G.bots?.has(p) || G.nations[p].rebel !== undefined), all = squads(army, wide)(G).sort((a, b) => far(a) - far(b));
   for (const s of all) {
     const kind = s[0].kind, d = UNITS[kind], n = s.length, spread = Math.max(...s.map(u => distance(map, u.tile, s[0].tile))); let meet = [];
     if (spread) { const best = s.map(u => u.tile).sort((a, b) => Math.max(...s.map(u => distance(map, u.tile, a))) - Math.max(...s.map(u => distance(map, u.tile, b))) || distance(map, a, to) - distance(map, b, to))[0]; if (distance(map, best, to) > spread) meet = [best]; }
     if (foe) {
-      const r = d.range ?? 1, here = s[0].tile, wet = t => !d.dom && G.fog[p][t] && isWater(map, t) ? 4 : 0, spots = within(map, to, r).filter(t => t !== to && open(G, p, kind, t, m, n)).sort((a, b) => distance(map, a, here) + wet(a) - distance(map, b, here) - wet(b) || distance(map, b, to) - distance(map, a, to)); if (wide) spots.sort((a, b) => m.has(a) - m.has(b)); // 빈 칸부터 채워 앞줄을 넓힌다
+      const r = d.range ?? 1, here = s[0].tile, first = door(kind, meet[0] ?? here, r), wet = t => !d.dom && G.fog[p][t] && isWater(map, t) ? 4 : 0, spots = within(map, to, r).filter(t => t !== to && open(G, p, kind, t, m, n)).sort((a, b) => distance(map, a, first) + wet(a) - distance(map, b, first) - wet(b) || distance(map, a, here) - distance(map, b, here) || distance(map, b, to) - distance(map, a, to)); if (wide) spots.sort((a, b) => m.has(a) - m.has(b)); // 빈 칸부터 채워 앞줄을 넓힌다
       let sent = 0; for (const t of spots.slice(0, 8)) if ((sent = march(G, s, [...meet, t, ...(d.range || d.dom ? [] : [to])])) && s.some(u => (u.plan?.at(d.range || d.dom ? -1 : -2) ?? u.goal) === t || u.tile === t)) { add(m, t, kind, n); break; } else sent = 0;
-      if (!sent && !d.dom) for (const t of spotsNear(G, p, kind, to, 4, m, n).slice(0, 6)) if (t === here || (sent = march(G, s, [...meet, t]))) { add(m, t, kind, n); sent ||= 1; break; } // 둘레가 꽉 찼으면 뒤 칸에서 차례를 기다린다
+      if (!sent && !d.dom) for (const t of spotsNear(G, p, kind, to, 4, m, n).sort((a, b) => distance(map, a, first) - distance(map, b, first)).slice(0, 6)) if (t === here || (sent = march(G, s, [...meet, t]))) { add(m, t, kind, n); sent ||= 1; break; } // 둘레가 꽉 찼으면 뒤 칸에서 차례를 기다린다
       if (!sent && d.dom !== 'sea') sent = march(G, s, [...meet, to]); ok += sent; continue;
     }
     let sent = 0; for (const t of (d.dom === 'sea' && G.fog[p][to] && !isWater(map, to) && !home ? [] : spotsNear(G, p, kind, to, 4, m, s.length)).slice(0, 10)) if ((sent = march(G, s, [...meet, t]))) { add(m, t, kind, s.length); break; } ok += sent;
