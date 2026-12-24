@@ -430,3 +430,10 @@ test('유닛 줄과 건물 줄은 따로 예약되고 동시에 만들어진다'
   const p = c.progress, w = n(); assert.equal(command(G, 0, { t: 'buy', city: c.id, line: 'b' }), ''); run(G, 0.1); assert.deepEqual(c.b, ['monument']); assert.equal(n(), w); assert.ok(c.progress >= p); assert.equal(command(G, 0, { t: 'buy', city: c.id, line: 'u' }), ''); run(G, 0.1); assert.equal(n(), w + 1); assert.deepEqual(c.bq, ['b:walls']);
   assert.equal(command(G, 0, { t: 'cancel', city: c.id, line: 'b', at: 0 }), ''); assert.equal(c.bq.length, 0); assert.equal(c.bp, 0); assert.equal(c.queue.length, 5); assert.notEqual(command(G, 0, { t: 'cancel', city: c.id, line: 'b', at: 0 }), ''); assert.equal(go('b:walls'), ''); transferCity(G, c, 1); assert.deepEqual([c.queue.length, c.bq.length], [0, 0]);
 });
+
+test('협박을 들어주면 사이는 나빠져도 적대적이 되지는 않는다. 이미 적대적이면 그대로다', () => {
+  for (const [r, bad] of [[10, false], [-5, false], [60, false], [-30, true]]) {
+    const G = world('yield'); G.S[1].gold = 500; G.S[1].rel[0] = r; G.S[0].rel[1] = 10; assert.equal(command(G, 0, { t: 'offer', to: 1, threat: true, want: { gold: 50 } }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), '');
+    assert.ok(G.S[1].rel[0] < r); assert.equal(hostile(G, 0, 1), bad, String(r)); if (!bad) assert.notEqual(command(G, 0, { t: 'war', to: 1 }), '');
+  }
+});
