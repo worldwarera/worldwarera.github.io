@@ -1,6 +1,6 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
 import { LINES, command, foundProblem, canEnter, citiesOf, cityMax, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, routeProblem, capLost, moveProblem, say, SEC } from './sim.js';
-import { taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, hostile, pleaProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
+import { TAX_MIN, taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, hostile, pleaProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { maxReligions, guarded, openTo, religionOf, foundReligionProblem, reformProblem, banned, banProblem, heretic, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
 import { tileYield, RESOURCES, isWater, landsOf } from './mapgen.js';
@@ -259,7 +259,7 @@ function diplomacy(G, p, m, do_) {
     if (ratio > (o === m.rival ? 1.1 : 1.3) && !(m.fear && keen < 2 && ratio < 2.2) && G.rng.next() < Math.max(st.aggr, keen > 3 ? 0.5 : 0) * 0.09 * keen * (just ? 5 : 1) * (s.r >= 0 && G.S[o].r === s.r ? 0.25 : 1) * Math.min(2.5, ratio) * (s.rel[o] < 0 ? 1.6 : 1)) { do_({ t: 'war', to: o }); return; }
   }
 }
-const lighter = t => ({ ...Object.fromEntries(['gold', 'sci', 'cul', 'faith'].map(k => [k, Math.floor(t[k] / 10) * 5])), res: {} }), army_ = (G, p) => G.units.filter(u => u.owner === p && UNITS[u.kind].str).length;
+const lighter = t => { const x = { ...Object.fromEntries(['gold', 'sci', 'cul', 'faith'].map(k => [k, Math.floor(t[k] / 10) * 5])), res: {} }; if (burden(x) < TAX_MIN) x.gold = TAX_MIN; return x; }, army_ = (G, p) => G.units.filter(u => u.owner === p && UNITS[u.kind].str).length;
 // 상대가 받을 만한 제안으로 다듬는다. 달라는 것을 줄이고, 우리에게 남는 장사일 때만 금을 얹는다. 그래도 거절당할 것 같으면 보내지 않는다
 export function sensible(G, p, o, raw, wealth) {
   const d = cleanDeal(raw), e = 1 + G.S[p].era, view = () => ({ ...d, from: p, to: o, turn: 0 }); if (offerProblem(G, p, o, view())) return null; let v = judge(G, o, view()); if (v >= 0 && !d.pact.includes('peace')) return d;

@@ -492,3 +492,11 @@ test('전도 방침: 정해 두면 선교사가 알아서 움직이고, 직접 �
   command(G, 0, { t: 'pray', way: 'home', use: 'feast' }); s.faith = 2000; run(3); assert.ok(s.feast > 0, '축제를 스스로 연다');
   const sent = {}, S = snapshotFor(G, 0, sent); assert.deepEqual(JSON.parse(JSON.stringify(S)).m.pray.way, 'home');
 });
+
+test('조공: 아무것도 바치지 않는 조공은 제안도, 정하기도, 수락도 할 수 없다', () => {
+  const T = (gold, faith = 0, res = {}) => ({ gold, sci: 0, cul: 0, faith, res }); for (const tie of ['protect', 'colony']) {
+    const G = world('zero' + tie); bind(G, 0, 1, tie); run(G, 3); G.S[1].base.faith = 0; G.S[1].unrest = 100; const old = JSON.stringify(G.S[1].tax);
+    for (const x of [T(0), T(0, 40), T(0, 0, { uranium: 9 }), { res: {} }]) { assert.notEqual(command(G, 1, { t: 'offer', to: 0, pact: ['ease'], tax: x }), ''); assert.notEqual(command(G, 0, { t: 'tax', to: 1, tax: x }), ''); }
+    assert.equal(JSON.stringify(G.S[1].tax), old); assert.match(diplomacyHtml(G, 1, [], '', { mode: 'tax', to: 0, sub: 1, re: null, tax: T(0) }), /조공이 너무 적습니다/); assert.equal(agree(G, 1, 0, { pact: ['ease'], tax: T(5) }), ''); assert.equal(G.S[1].tax.gold, 5);
+  }
+});
