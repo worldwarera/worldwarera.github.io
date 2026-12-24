@@ -389,8 +389,8 @@ export function defense(G, u) {
 export const shotOf = d => d.range ? (d.tech && TECH[d.tech].era >= 4 ? 2 : 1) : TECH[d.tech]?.era >= 4 ? 3 : 0; // 공격 모습의 종류
 export const fell = (G, u) => { G.fx.push([G.tick, u.tile, u.tile, 9, u.id]); kill(G, u); }; // 싸우다 쓰러짐: 화면에서 쓰러지는 모습을 보여 준다
 const hurt = (G, a, d) => Math.min(60, Math.max(2, 11 * Math.pow(a / d, 1.3))) * G.rng.range(0.88, 1.12);
-export const DRAG = { unit: 0.4, city: 0.125 }; // 전투가 너무 빨리 끝나지 않게 피해에 곱한다
-function lost(G, u) { if (UNITS[u.kind].str) sway(G, u.owner, -Math.min(0.8, 7 / (G.units.reduce((n, x) => n + (x.owner === u.owner), 0) + 6))); const s = G.S[u.owner]; if (G.tick - (s.lostAt ?? -999) > 6 * SEC) { s.lostAt = G.tick; say(G, u.owner, `${UNITS[u.kind].name} 부대를 잃었습니다`); } }
+export const DRAG = { unit: 0.4, city: 0.16 }; // 전투가 너무 빨리 끝나지 않게 피해에 곱한다
+function lost(G, u) { if (UNITS[u.kind].str) sway(G, u.owner, -Math.min(0.5, 5 / (G.units.reduce((n, x) => n + (x.owner === u.owner), 0) + 6))); const s = G.S[u.owner]; if (G.tick - (s.lostAt ?? -999) > 6 * SEC) { s.lostAt = G.tick; say(G, u.owner, `${UNITS[u.kind].name} 부대를 잃었습니다`); } }
 function strike(G, u, foe) {
   const d = UNITS[u.kind], city = foe.pop !== undefined, str = d.str * fx(G, u.owner, 'atk') * fx(G, u.owner, 'raid') * (0.55 + 0.45 * health(u)) * (city ? 1 : 1 + flankBonus(G, u.owner, foe.tile)), wound = o => { o.hit = G.tick; return DRAG.unit * (o.corner > G.tick ? 1.5 : 1); }; u.last = u.hit = G.tick; foe.last = G.tick; u.cd = Math.round(d.rate * SEC) - 1;
   G.fx.push([G.tick, u.tile, foe.tile, shotOf(d), u.id]);
@@ -398,7 +398,7 @@ function strike(G, u, foe) {
     foe.hp -= hurt(G, str * (d.siege ?? (d.range ? 0.6 : 0.8)), cityStr(G, foe)) * d.hit * DRAG.city * (foe.ring ? 1.25 : 1) * (foe.riot && isRebel(G, u.owner) ? 2.5 : 1); if (foe.hp > 0) return; foe.hp = 1; if (!foe.broke) { foe.broke = true; say(G, foe.owner, `${foe.name}의 방어가 무너졌습니다`); say(G, u.owner, `${foe.name}의 방어를 무너뜨렸습니다. 근접 유닛이 들어가면 점령합니다`); }
   } else {
     foe.hp -= hurt(G, str, defense(G, foe)) * d.hit * wound(foe); if (foe.hp <= 0) { fell(G, foe); lost(G, foe); }
-    if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).slice()) if (o !== foe && clash(G, u.owner, o.owner)) { o.hp -= hurt(G, str * 0.5, defense(G, o)) * d.hit * wound(o); if (o.hp <= 0) { fell(G, o); lost(G, o); } }
+    if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).filter(o => o !== foe && clash(G, u.owner, o.owner)).slice(0, 3)) { o.hp -= hurt(G, str * 0.5, defense(G, o)) * d.hit * wound(o); if (o.hp <= 0) { fell(G, o); lost(G, o); } }
   }
 }
 function hand(G, c, p) { const from = c.owner; if (c.capital && c.home === p && G.cities.some(x => x !== c && x.owner === p && isCap(x))) c.capital = false; // 천도한 뒤에 되찾은 옛 수도는 보통 도시가 된다
@@ -440,7 +440,7 @@ function fight(G) {
   }
   for (const c of G.cities) {
     if (c.cd > 0) { c.cd--; continue; } if (!G.S[c.owner].war.size || c.broke) continue;
-    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && clash(G, c.owner, x.owner) && !(c.riot && isRebel(G, x.owner))); if (!o) continue; c.cd = 2.5 * SEC; o.last = o.hit = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)) * (1 + G.S[c.owner].era * 0.05) * 0.6; if (o.hp <= 0) { fell(G, o); lost(G, o); } break; }
+    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && clash(G, c.owner, x.owner) && !(c.riot && isRebel(G, x.owner))); if (!o) continue; c.cd = 2.5 * SEC; o.last = o.hit = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)) * (1 + G.S[c.owner].era * 0.05) * 0.45; if (o.hp <= 0) { fell(G, o); lost(G, o); } break; }
   }
 }
 

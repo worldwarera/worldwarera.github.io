@@ -15,6 +15,7 @@ export const missing = (G, p, c) => { const l = troops(G, p, c.id).slice(), out 
 export const recruits = (G, p) => Object.keys(UNITS).filter(k => fighter(k) && has(G, p, UNITS[k].tech)); // 군단에 넣을 수 있는 유닛
 const make = (G, s) => ({ id: G.nextId++, n: [1, 2, 3, 4].find(n => !s.corps.some(c => c.n === n)) ?? 1, want: {}, order: 'hold', target: -1, keep: -1, fall: FALL, siege: false, fill: true, st: {}, ask: '', no: {} });
 
+function enlist(G, p, c, all = false) { const m = missing(G, p, c); for (const k in m) for (const u of G.units) { if (m[k] <= 0) break; if (u.owner === p && !u.corps && (all || !u.hand) && isA(u.kind, k)) { u.corps = c.id; u.hand = false; m[k]--; } } return m; } // 어느 군단에도 없는 유닛으로 빈자리를 채우고, 그래도 모자란 수를 돌려준다. all이면 따로 움직이던 유닛도 넣는다
 export function corpsCommand(G, p, cmd) {
   const s = G.S[p], c = s.corps.find(c => c.id === cmd.id), mine = Array.isArray(cmd.units) ? cmd.units.slice(0, 200).map(id => G.units.find(u => u.id === id && u.owner === p)).filter(u => u && fighter(u.kind)) : [];
   if (cmd.do === 'new') { if (s.corps.length >= corpsMax(s.era)) return s.corps.length >= 4 ? '군단은 넷까지 둘 수 있습니다' : '시대가 더 올라야 군단을 또 만들 수 있습니다'; s.corps.push(make(G, s)); return ''; }
@@ -22,7 +23,7 @@ export function corpsCommand(G, p, cmd) {
   if (!c) return '없는 군단입니다';
   switch (cmd.do) {
     case 'drop': s.corps = s.corps.filter(x => x !== c); for (const u of troops(G, p, c.id)) u.corps = 0; return '';
-    case 'want': { if (!Object.hasOwn(UNITS, cmd.kind) || !fighter(cmd.kind)) return '군단에 넣을 수 없는 유닛입니다'; const n = Math.max(0, Math.min(30, cmd.n | 0)), rest = Object.entries(c.want).reduce((a, [k, v]) => a + (k === cmd.kind ? 0 : v), 0); if (n && !has(G, p, UNITS[cmd.kind].tech)) return '아직 만들 수 없는 유닛입니다'; if (n + rest > CORPS_SIZE) return `한 군단은 ${CORPS_SIZE}기까지입니다`; if (n) c.want[cmd.kind] = n; else delete c.want[cmd.kind]; return ''; }
+    case 'want': { if (!Object.hasOwn(UNITS, cmd.kind) || !fighter(cmd.kind)) return '군단에 넣을 수 없는 유닛입니다'; const n = Math.max(0, Math.min(30, cmd.n | 0)), rest = Object.entries(c.want).reduce((a, [k, v]) => a + (k === cmd.kind ? 0 : v), 0); if (n && !has(G, p, UNITS[cmd.kind].tech)) return '아직 만들 수 없는 유닛입니다'; if (n + rest > CORPS_SIZE) return `한 군단은 ${CORPS_SIZE}기까지입니다`; if (n) c.want[cmd.kind] = n; else delete c.want[cmd.kind]; enlist(G, p, c, true); return ''; }
     case 'fall': if (!FALLS.includes(cmd.v)) return '잘못된 명령입니다'; c.fall = cmd.v; return '';
     case 'siege': c.siege = cmd.on === true; return '';
     case 'fill': c.fill = cmd.on === true; return '';
@@ -75,7 +76,7 @@ export function drive(G, p, all, job, st) {
 export function corpsTick(G) { // 1초에 한 번
   G.S.forEach((s, p) => {
     if (!s.alive || !s.corps.length) return; const cities = citiesOf(G, p); if (!cities.length) return; const short = {};
-    for (const c of s.corps) { const m = missing(G, p, c); for (const k in m) for (const u of G.units) { if (m[k] <= 0) break; if (u.owner === p && !u.corps && !u.hand && isA(u.kind, k)) { u.corps = c.id; m[k]--; } } if (c.fill) for (const k in m) short[k] = (short[k] ?? 0) + m[k]; }
+    for (const c of s.corps) { const m = enlist(G, p, c); if (c.fill) for (const k in m) short[k] = (short[k] ?? 0) + m[k]; }
     for (const k in short) for (const c of cities) short[k] -= c.queue.filter(q => q === 'u:' + k).length;
     if (!broke(G, p)) for (const c of cities.filter(c => !c.queue.length && !c.ring && !held(G, c)).sort((a, b) => (b.role === 'army') - (a.role === 'army') || b.y.prod - a.y.prod)) { const k = Object.keys(short).filter(k => short[k] > 0 && !buildProblem(G, c, 'u:' + k)).sort((a, b) => short[b] - short[a])[0]; if (!k) continue; c.queue.push('u:' + k); short[k]--; }
     for (const c of s.corps) {
