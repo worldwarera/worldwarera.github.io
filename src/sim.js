@@ -28,7 +28,7 @@ export function createGame(opts) {
   nations.forEach((nation, i) => {
     remod(G, i); const tile = map.starts[i]; addCity(G, i, tile, nation.capital, true);
     const free = neighbors(map, tile).filter(t => !isWater(map, t) && map.relief[t] !== 2);
-    addUnit(G, 'scout', i, free[0] ?? tile); addUnit(G, 'warrior', i, free[1] ?? tile);
+    addUnit(G, 'scout', i, free[0] ?? tile);
   });
   indexUnits(G); nations.forEach((_, i) => updateFog(G, i));
   return G;

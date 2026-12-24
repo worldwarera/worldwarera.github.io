@@ -28,7 +28,6 @@ function enlist(G, p, c, all = false) { const m = missing(G, p, c); for (const k
 export function corpsCommand(G, p, cmd) {
   const s = G.S[p], c = s.corps.find(c => c.id === cmd.id), mine = Array.isArray(cmd.units) ? cmd.units.slice(0, 200).map(id => G.units.find(u => u.id === id && u.owner === p)).filter(u => u && joins(u.kind)) : [];
   if (cmd.do === 'new') { if (s.corps.length >= corpsMax(s.era)) return s.corps.length >= 5 ? '군단은 다섯까지 둘 수 있습니다' : '시대가 더 올라야 군단을 또 만들 수 있습니다'; s.corps.push(make(G, s)); return ''; }
-  if (cmd.do === 'leave') { for (const u of mine) { u.corps = 0; u.hand = true; } return mine.length ? '' : '군단에서 뺄 유닛이 없습니다'; }
   if (!c) return '없는 군단입니다';
   switch (cmd.do) {
     case 'drop': release(G, c.id); s.corps = s.corps.filter(x => x !== c); for (const u of troops(G, p, c.id)) u.corps = 0; return '';

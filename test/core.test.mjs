@@ -170,7 +170,7 @@ test('도시에는 정한 수까지만 들어가고, 집결지에는 한 부대�
 });
 test('항구는 영토에 바다가 있으면 짓고, 육군은 어떤 기술로도 스스로 바다를 건너지 못한다', () => {
   const G = createGame({ seed: 'port', size: 'normal', type: 'isles', players: 8 }), c = G.cities[0], sea = G.map.terrain.findIndex((t, i) => t === T.COAST && G.owner[i] < 0 && neighbors(G.map, i).some(n => !isWater(G.map, n))); grant(G, 0, 3); c.territory = c.territory.filter(t => !isWater(G.map, t)); assert.match(buildProblem(G, c, 'b:harbor'), /바다/); c.territory.push(sea); G.owner[sea] = 0; assert.equal(buildProblem(G, c, 'b:harbor'), '');
-  c.b.push('harbor'); grant(G, 0, 8); run(G, 1); for (const k of ['warrior', 'cannon', 'mbt', 'settler', 'missionary']) for (const t of [sea, G.map.terrain.indexOf(T.OCEAN)]) assert.ok(!canEnter(G, 0, k, t)); G.fog[0].fill(1); const u = G.units.find(u => u.owner === 0 && u.kind === 'warrior'); assert.match(command(G, 0, { t: 'move', units: [u.id], to: sea }), /타야/); grant(G, 0, 3); assert.equal(buildProblem(G, c, 'u:galley'), ''); c.queue = ['u:galley']; c.progress = 1e9; run(G, 0.2); assert.equal(G.map.terrain[G.units.find(u => u.kind === 'galley').tile], T.COAST);
+  c.b.push('harbor'); grant(G, 0, 8); run(G, 1); for (const k of ['warrior', 'cannon', 'mbt', 'settler', 'missionary']) for (const t of [sea, G.map.terrain.indexOf(T.OCEAN)]) assert.ok(!canEnter(G, 0, k, t)); G.fog[0].fill(1); const u = addUnit(G, 'warrior', 0, c.tile); indexUnits(G); assert.match(command(G, 0, { t: 'move', units: [u.id], to: sea }), /타야/); grant(G, 0, 3); assert.equal(buildProblem(G, c, 'u:galley'), ''); c.queue = ['u:galley']; c.progress = 1e9; run(G, 0.2); assert.equal(G.map.terrain[G.units.find(u => u.kind === 'galley').tile], T.COAST);
 });
 test('잠긴 기술을 고르면 필요한 기술부터 차례로 연구한다', () => {
   const G = createGame(opt('path')), s = G.S[0]; grant(G, 0, 0); s.era = 1; s.techs = new Set(TECHS.filter(t => t.era === 0).map(t => t.id)); const far = TECHS.find(t => t.era === 1 && t.req.some(r => !s.techs.has(r))) ?? TECHS.filter(t => t.era === 2).find(() => (s.era = 2)); const path = techPath(G, 0, far.id); assert.ok(path.length > 1);
@@ -516,7 +516,8 @@ test('군단은 배로 바다를 건너 함께 내려 도시를 빼앗고, 배�
 });
 
 test('도시 역할은 필수: 정하기 전에는 아무것도 못 만들고, 비울 수 없고, AI는 바로 정한다', () => {
-  const G = newGame(opt('must')), c = G.cities[0]; G.noEvents = true; assert.match(cityHtml(G, 0, c), /도시 역할 정하기/); assert.match(roleAsk(G, 0), /역할을 정하세요/); for (const item of ['u:scout', 'b:monument']) assert.match(command(G, 0, { t: 'build', city: c.id, item }), /역할/); run(G, 20); assert.equal(c.queue.length, 0); // 군단도 이 도시에서는 못 만든다
+  const G = newGame(opt('must')), c = G.cities[0]; G.noEvents = true; assert.ok(G.units.every(u => u.kind === 'scout')); // 처음에는 정찰병뿐이다
+  assert.match(cityHtml(G, 0, c), /도시 역할 정하기/); assert.match(roleAsk(G, 0), /역할을 정하세요/); for (const item of ['u:scout', 'b:monument']) assert.match(command(G, 0, { t: 'build', city: c.id, item }), /역할/); run(G, 20); assert.equal(c.queue.length, 0); // 군단도 이 도시에서는 못 만든다
   assert.equal(command(G, 0, { t: 'role', city: c.id, role: 'army' }), ''); assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'u:scout' }), ''); assert.equal(roleAsk(G, 0), ''); assert.doesNotMatch(cityHtml(G, 0, c), /도시 역할 정하기/); c.roleAt = -1e9; assert.match(command(G, 0, { t: 'role', city: c.id, role: '' }), /비워/); assert.equal(c.role, 'army');
   for (let i = 0; i < 400; i++) { step(G); runAI(G, p => p > 0); } assert.ok(G.cities.filter(x => x.owner > 0).every(x => x.role));
 });
