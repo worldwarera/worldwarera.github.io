@@ -51,7 +51,7 @@ function rebelTick(G, R) { // 2초에 한 번. 모든 반란군이 가장 약한
   for (const c of towns) if (G.tick - (c.took ?? 0) > 20 * SEC && G.tick - (c.levy ?? c.took ?? 0) > 50 * SEC && us.length < 4 + towns.length * 4) { c.levy = G.tick; raise(G, R, p, c, 1); }
   if (!us.length) return; const field = us.filter(u => !towns.some(c => c.tile === u.tile && !us.some(x => x !== u && x.tile === c.tile && x.id < u.id))), at = field[0] ?? us[0]; let T = G.cities.find(c => c.id === s.aimAt && c.owner === p);
   if (!T || G.tick - (s.pickAt ?? -1e9) > 60 * SEC) { const v = c => (cityStr(G, c) + 5) * (c.riot ? 0.4 : 1) * (0.3 + c.hp / cityMax(c)) + within(G.map, c.tile, 1).flatMap(t => G.at.get(t) ?? []).reduce((a, u) => a + (u.owner === p ? UNITS[u.kind].str * health(u) * 0.7 : 0), 0) + distance(G.map, c.tile, at.tile) * 1.5; T = citiesOf(G, p).filter(c => walk(G, at.tile, c.tile)).sort((a, b) => v(a) - v(b))[0]; if (T && T.id !== s.aimAt) s.st = { phase: 'storm', at: G.tick }; s.aimAt = T?.id ?? -1; s.pickAt = G.tick; }
-  if (T && field.length) drive(G, R, field, { order: 'attack', target: T, rough: true, rally: at.tile }, s.st ??= { phase: 'storm', at: G.tick });
+  if (T && field.length) drive(G, R, field, { order: 'attack', target: T, rally: at.tile }, s.st ??= { phase: 'storm', at: G.tick });
 }
 const walk = (G, a, b) => { const seen = new Set([a]), q = [a]; for (let i = 0; i < q.length && i < 6000; i++) { if (q[i] === b) return true; for (const t of neighbors(G.map, q[i])) if (!seen.has(t) && !isWater(G.map, t) && G.map.relief[t] !== 2) { seen.add(t); q.push(t); } } return false; };
 function quell(G, R, p) { // 반란군과 반란 도시가 모두 없어지면 끝난다

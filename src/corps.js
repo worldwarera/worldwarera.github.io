@@ -5,7 +5,7 @@ import { isWater, landsOf } from './mapgen.js';
 import { UNITS, health, maxHp } from './data.js';
 import { SEC, LINES, atWar, broke, buildProblem, canEnter, citiesOf, fighter, findPath, has, hasResource, held, runs, say, upgradeCost, upgradeProblem } from './sim.js';
 import { send, soldier, widen } from './squad.js';
-import { clash, isRebel, mayPass, prepLeft, FALL } from './war.js';
+import { clash, isRebel, mayPass, prepLeft } from './war.js';
 import { frontOf, holdLine, nextGoal } from './front.js';
 import { cross, escort, release, shipKind, voyage, NEAR } from './fleet.js';
 
@@ -37,23 +37,23 @@ export function corpsCommand(G, p, cmd) {
     case 'size': if (!Object.hasOwn(SIZES, cmd.n)) return '잘못된 명령입니다'; c.size = +cmd.n; c.call = 0; c.want = recommend(G, p, c); enlist(G, p, c, true); return '';
     case 'sea': if (cmd.on === true && !has(G, p, 'sailing')) return '배를 타려면 항해술을 연구해야 합니다'; c.sea = cmd.on === true; if (!c.sea && c.sail?.step === 'muster') { release(G, c.id); c.sail = null; } return '';
     case 'sail': if (c.sail?.step !== 'muster') return '배를 기다리는 중이 아닙니다'; if (!c.sail.cap) return '아직 탈 수 있는 배가 없습니다'; c.sail.go = true; return '';
-    case 'push': { if (c.order !== 'front') return '먼저 전선을 맡기세요'; if (cmd.on !== true) { Object.assign(c, { push: false, target: -1, st: {} }); return ''; } if (!atWar(G, p, c.foe)) return '먼저 전쟁을 선포해야 합니다'; const l = troops(G, p, c.id).filter(u => !UNITS[u.kind].dom); if (!l.length) return '군단에 유닛이 없습니다'; const t = goalOf(G, p, c, l); if (!t) return `갈 수 있는 적 도시를 모릅니다. 정찰하거나 '배로 건너기'를 켜세요`; for (const u of troops(G, p, c.id)) u.hand = false; Object.assign(c, { push: true, target: t.id, st: { at: G.tick, from: l.length } }); return ''; }
+    case 'push': { if (c.order !== 'front') return '먼저 전선배치를 하세요'; if (cmd.on !== true) { Object.assign(c, { push: false, target: -1, st: {} }); return ''; } if (!atWar(G, p, c.foe)) return '먼저 전쟁을 선포해야 합니다'; const l = troops(G, p, c.id).filter(u => !UNITS[u.kind].dom); if (!l.length) return '군단에 유닛이 없습니다'; const t = goalOf(G, p, c, l); if (!t) return `갈 수 있는 적 도시를 모릅니다. 정찰하거나 '배로 건너기'를 켜세요`; for (const u of troops(G, p, c.id)) u.hand = false; Object.assign(c, { push: true, target: t.id, st: { at: G.tick } }); return ''; }
     case 'fill': c.fill = cmd.on === true; c.call = 0; return '';
     case 'call': { const n = Object.values(missing(G, p, c)).reduce((a, b) => a + b, 0); if (cmd.on === false) { c.call = 0; return ''; } if (!n) return '모자란 유닛이 없습니다'; c.call = n; return ''; } // 자동 보충을 끈 채로 지금 모자란 만큼만 한 번 만든다
     case 'join': { if (!mine.length) return '군단에 넣을 유닛이 없습니다'; const free = CORPS_SIZE - troops(G, p, c.id).length; let n = 0; for (const u of mine) { if (u.corps !== c.id && n >= free) break; if (u.corps !== c.id) n++; u.corps = c.id; u.hand = false; } return ''; }
-    case 'order': { const all = () => { c.foe = -1; c.push = false; for (const u of troops(G, p, c.id)) u.hand = false; }; // 군단에 내린 명령은 따로 움직이던 유닛도 함께 따른다
+    case 'order': { const all = () => { c.foe = -1; c.push = false; for (const u of troops(G, p, c.id)) u.hand = false; }, free = () => { const l = troops(G, p, c.id).filter(u => !u.in && !u.board && !UNITS[u.kind].dom); for (const u of l) u.free = G.tick + 15 * SEC; return l; }; // free: 싸우던 유닛도 바로 빠져나온다. 군단에 내린 명령은 따로 움직이던 유닛도 함께 따른다
       if (cmd.order === 'attack') { const t = G.cities.find(x => x.id === cmd.target && G.known[p].has(x.id)); if (!t || t.owner === p) return '공격할 도시를 고르세요'; if (!atWar(G, p, t.owner) && !isRebel(G, t.owner)) return '먼저 전쟁을 선포해야 합니다'; if (!troops(G, p, c.id).length) return '군단에 유닛이 없습니다'; const no = troops(G, p, c.id).every(u => UNITS[u.kind].dom) ? '' : wayProblem(G, p, c, t); if (no) return no; if (isRebel(G, t.owner)) engage(G, p, t.owner); all(); Object.assign(c, { order: 'attack', target: t.id, st: { at: G.tick }, ask: '' }); return ''; }
       if (cmd.order === 'stay') {
         const l = troops(G, p, c.id); if (cmd.target === undefined) { c.foe = -1; c.push = false; for (const u of l) if (!u.in && !u.progress) { u.path = []; u.plan = null; } Object.assign(c, { order: 'stay', spot: chief(l) ?? -1, target: -1, st: {}, ask: '' }); return ''; }
         const t = cmd.target; if (!Number.isInteger(t) || t < 0 || t >= G.owner.length || G.fog[p][t] && !canEnter(G, p, l.length && l.every(u => UNITS[u.kind].dom === 'sea') ? 'galley' : 'warrior', t)) return '그곳에는 군단을 둘 수 없습니다'; const f = G.cityAt.get(t); if (f && f.owner !== p && G.known[p].has(f.id)) return '다른 국가의 도시에는 머물 수 없습니다';
         if (G.fog[p][t] && G.owner[t] >= 0 && !mayPass(G, p, G.owner[t]) && !atWar(G, p, G.owner[t])) return `${G.nations[G.owner[t]].name}의 국경이 닫혀 있습니다. 군대 통행을 협상하세요`; const road = roads(G, p, c)(t), no = !road?.ok && l.some(u => !UNITS[u.kind].dom) ? wayProblem(G, p, c, { tile: t }, road) : ''; if (no) return no;
-        all(); Object.assign(c, { order: 'stay', spot: t, target: -1, st: { go: true }, ask: '' }); return '';
+        all(); free(); Object.assign(c, { order: 'stay', spot: t, target: -1, st: { go: true }, ask: '' }); return '';
       }
       if (cmd.order === 'front') { // 한 나라와 맞닿은 국경을 맡긴다. 평화로울 때도 늘어서 있을 수 있다
-        const o = cmd.target; if (!Number.isInteger(o) || o === p || !G.S[o]?.alive || !G.S[p].met.has(o)) return '전선을 맡길 국가를 고르세요'; const l = troops(G, p, c.id).filter(u => !UNITS[u.kind].dom); if (!l.length) return '군단에 육군이 없습니다'; const f = frontOf(G, p, o); if (!f.length) return `${G.nations[o].name}: 땅으로 마주 보는 국경이 없습니다`;
+        const o = cmd.target; if (!Number.isInteger(o) || o === p || !G.S[o]?.alive || !G.S[p].met.has(o)) return '전선배치할 국가를 고르세요'; const l = troops(G, p, c.id).filter(u => !UNITS[u.kind].dom); if (!l.length) return '군단에 육군이 없습니다'; const f = frontOf(G, p, o); if (!f.length) return `${G.nations[o].name}: 땅으로 마주 보는 국경이 없습니다`;
         const id = landsOf(G), no = l.some(u => id[u.tile] !== id[f[0]]) ? wayProblem(G, p, c, { tile: f[0] }) : ''; if (no) return no; all(); Object.assign(c, { order: 'front', foe: o, spot: -1, target: -1, st: {}, ask: '' }); return '';
       }
-      if (cmd.order === 'back') { all(); Object.assign(c, { order: 'back', target: -1, st: { at: G.tick }, ask: '' }); return ''; } return '잘못된 명령입니다';
+      if (cmd.order === 'back') { all(); Object.assign(c, { order: 'back', target: -1, st: { at: G.tick }, ask: '' }); const l = free(), id = landsOf(G); for (const x of new Set(l.map(u => id[u.tile]))) { const g = l.filter(u => id[u.tile] === x), to = citiesOf(G, p).filter(c => id[c.tile] === x).sort((a, b) => distance(G.map, a.tile, g[0].tile) - distance(G.map, b.tile, g[0].tile))[0]; if (to) send(G, g, to.tile); } return ''; } return '잘못된 명령입니다';
     }
     case 'skip': c.ask = ''; return '';
   }
@@ -72,15 +72,15 @@ export function wayProblem(G, p, c, t, road = roads(G, p, c)(t.tile)) { // 이 �
   return !road ? `바다 건너에 있습니다. '배로 건너기'를 켜세요` : road.ok ? '' : `${road.by.map(o => G.nations[o].name).join(', ')}의 국경에 막혀 있습니다. 군대 통행을 협상하거나 '배로 건너기'를 켜세요`;
 }
 const goalOf = (G, p, c, l) => { const road = roads(G, p, c); return nextGoal(G, p, c, l, x => !wayProblem(G, p, c, x, road(x.tile))); };
-function advance(G, p, c, men) { // 진격: 도시를 차지하면 다음 도시로 간다. 크게 다치거나 갈 곳이 없으면 전선으로 돌아간다
-  const T = G.cities.find(x => x.id === c.target), halt = why => { Object.assign(c, { push: false, target: -1, st: {} }); say(G, p, `${c.n}군단: ${why}. 전선을 지킵니다`); return null; }; if (!atWar(G, p, c.foe)) return halt('싸움이 끝났습니다'); if (men.length < (c.st.from ?? 0) * 0.35 || !men.length) return halt('피해가 커서 물러납니다');
-  if (T?.owner === c.foe) return T; const n = goalOf(G, p, c, men); if (!n) return halt('더 갈 수 있는 적 도시가 없습니다'); if (T?.owner === p) say(G, p, `${c.n}군단: ${T.name} 차지, 다음은 ${n.name}`); c.target = n.id; c.st = { at: G.tick, from: men.length }; return n;
+function advance(G, p, c, men) { // 진격: 도시를 차지하면 다음 도시로 간다. 갈 곳이 없으면 전선배치로 돌아간다
+  const T = G.cities.find(x => x.id === c.target), halt = why => { Object.assign(c, { push: false, target: -1, st: {} }); say(G, p, `${c.n}군단: ${why}. 국경을 지킵니다`); return null; }; if (!atWar(G, p, c.foe)) return halt('싸움이 끝났습니다'); if (!men.length) return halt('모두 쓰러졌습니다');
+  if (T?.owner === c.foe) return T; const n = goalOf(G, p, c, men); if (!n) return halt('더 갈 수 있는 적 도시가 없습니다'); if (T?.owner === p) say(G, p, `${c.n}군단: ${T.name} 차지, 다음은 ${n.name}`); c.target = n.id; c.st = { at: G.tick }; return n;
 }
 // ---------- 함께 움직이기: 모이기 → 도시 앞까지 가기 → 공격. AI 국가와 반란군도 같은 길을 쓴다 ----------
-const idle = u => !u.path.length && !u.plan?.length, able = (G, u) => !u.in && !u.board && !(u.rout > G.tick);
-const rested = (l, low = 0.45) => { // 한 칸에 뭉친 유닛은 평균 체력으로 함께 쉬고 함께 돌아온다. 한 기씩 떨어져 나가지 않는다
+const idle = u => !u.path.length && !u.plan?.length, able = (G, u) => !u.in && !u.board;
+const rested = l => { // 한 칸에 뭉친 유닛은 평균 체력으로 함께 쉬고 함께 돌아온다. 한 기씩 떨어져 나가지 않는다
   const by = new Map(); for (const u of l) { const k = u.in ? 'u' + u.id : u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); } const out = new Set();
-  for (const g of by.values()) { const h = g.reduce((a, u) => a + health(u), 0) / g.length, was = g.filter(u => u.mend).length * 2 >= g.length, mend = was ? h <= 0.85 : h < low; for (const u of g) { u.mend = mend; if (!mend) out.add(u); } } return out;
+  for (const g of by.values()) { const h = g.reduce((a, u) => a + health(u), 0) / g.length, was = g.filter(u => u.mend).length * 2 >= g.length, mend = was ? h <= 0.85 : h < 0.45; for (const u of g) { u.mend = mend; if (!mend) out.add(u); } } return out;
 };
 const touching = (G, p, u) => neighbors(G.map, u.tile).some(t => { const c = G.cityAt.get(t); return c && clash(G, p, c.owner) || G.at.get(t)?.some(o => clash(G, p, o.owner) && UNITS[o.kind].str); });
 export const nearCity = (G, p, tile) => citiesOf(G, p).map(c => [distance(G.map, c.tile, tile), c]).sort((a, b) => a[0] - b[0])[0]?.[1];
@@ -88,8 +88,8 @@ function heal(G, p, list) { // 다친 유닛은 가까운 우리 도시로 물�
   const by = new Map(), id = landsOf(G); for (const u of list) if (idle(u) && G.owner[u.tile] !== p) { const c = citiesOf(G, p).filter(c => UNITS[u.kind].dom || id[c.tile] === id[u.tile]).sort((a, b) => distance(G.map, a.tile, u.tile) - distance(G.map, b.tile, u.tile))[0]; if (c && distance(G.map, u.tile, c.tile) > 2) by.set(c.tile, [...(by.get(c.tile) ?? []), u]); } for (const [t, l] of by) send(G, l, t);
 }
 export function drive(G, p, all, job, st) {
-  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); const good = rested(list, job.order === 'attack' ? FALL + 0.02 : 0.45), ok = list.filter(u => good.has(u) || job.rough), hurt = list.filter(u => !ok.includes(u) && !touching(G, p, u)); if (!job.rough) heal(G, p, hurt); if (!ok.length) return;
-  const foes = []; for (const [t, l] of G.at) if (G.fog[p][t] === 2) { const o = l.find(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner) && !(o.rout > G.tick)); if (o && !G.cityAt.get(t)) foes.push(t); }
+  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); let ok = list; if (job.order !== 'attack') { const good = rested(list); ok = list.filter(u => good.has(u)); heal(G, p, list.filter(u => !good.has(u) && !touching(G, p, u))); if (!ok.length) return; } // 공격할 때는 다쳐도 물러나지 않고 끝까지 싸운다
+  const foes = []; for (const [t, l] of G.at) if (G.fog[p][t] === 2) { const o = l.find(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner)); if (o && !G.cityAt.get(t)) foes.push(t); }
   const near = (u, r) => foes.filter(t => distance(map, t, u.tile) <= r).sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0], chase = (l, r) => { const by = new Map(), rest = []; for (const u of l) { const t = near(u, r); if (t === undefined || UNITS[u.kind].siege && !UNITS[u.kind].range) rest.push(u); else if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { by.set(t, [...(by.get(t) ?? []), u]); u.aim2 = t; } } for (const [t, x] of by) send(G, x, t); return rest; };
   if (job.order !== 'attack') { // AI가 모이는 동안: 우리 땅에 들어온 적을 쫓아내고, 없으면 가까운 도시 둘레에 선다
     const base = nearCity(G, p, ok[0].tile); if (!base) return; let rest = ok;
@@ -109,7 +109,7 @@ export function drive(G, p, all, job, st) {
 }
 function station(G, p, all, c) { // 대기: 놓아둔 자리를 지킨다. 그 둘레로 들어온 적과만 싸우고, 멀리 있는 유닛은 그 자리로 온다
   const { map } = G, l = all.filter(u => able(G, u)), at = c.spot; if (!l.length) return; widen(G, p, l); if (at < 0) return;
-  const foes = []; for (const t of within(map, at, 3)) if (G.fog[p][t] === 2 && !G.cityAt.get(t) && G.at.get(t)?.some(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner) && !(o.rout > G.tick))) foes.push(t);
+  const foes = []; for (const t of within(map, at, 3)) if (G.fog[p][t] === 2 && !G.cityAt.get(t) && G.at.get(t)?.some(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner))) foes.push(t);
   if (foes.length) { const by = new Map(); for (const u of l) if (distance(map, u.tile, at) <= 6) { const t = foes.slice().sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0]; if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { u.aim2 = t; by.set(t, [...(by.get(t) ?? []), u]); } } for (const [t, x] of by) send(G, x, t); return; }
   const go = c.st.go; if (!go && G.tick < (c.st.next ?? 0)) return; c.st.go = false; c.st.next = G.tick + 3 * SEC; const id = landsOf(G), far = l.filter(u => (go || idle(u) && distance(map, u.tile, at) > 4) && (UNITS[u.kind].dom ? UNITS[u.kind].dom === 'air' || isWater(map, at) && !u.fleet : id[u.tile] === id[at])); if (far.length) send(G, far, at);
 }

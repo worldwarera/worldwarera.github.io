@@ -9,7 +9,7 @@ const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'proje
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
   const fog = G.fog[p], S = G.S[p], rev = G.knownRev[p] + '/' + G.cityRev, s = { t: 's', k: G.tick };
-  s.u = G.units.filter(u => u.owner === p || !u.in && fog[u.tile] === 2).map(u => [u.id, KINDS.indexOf(u.kind), u.owner, u.tile, !u.progress && u.path.length && G.tick - (u.halt ?? -99) < 4 ? -1 : Math.round(u.progress * 1000), u.owner === p ? u.path : u.progress ? u.path.slice(0, 1) : [], Math.ceil(u.hp), ...(u.owner === p && (u.n || u.in || u.corps || u.rout > G.tick) ? [u.n ?? 0, u.r ?? -1, u.in || 0, u.corps || 0, u.hand ? 1 : 0, u.rout > G.tick ? u.rout : 0] : [])]);
+  s.u = G.units.filter(u => u.owner === p || !u.in && fog[u.tile] === 2).map(u => [u.id, KINDS.indexOf(u.kind), u.owner, u.tile, !u.progress && u.path.length && G.tick - (u.halt ?? -99) < 4 ? -1 : Math.round(u.progress * 1000), u.owner === p ? u.path : u.progress ? u.path.slice(0, 1) : [], Math.ceil(u.hp), ...(u.owner === p && (u.n || u.in || u.corps) ? [u.n ?? 0, u.r ?? -1, u.in || 0, u.corps || 0, u.hand ? 1 : 0] : [])]);
   s.b = (G.battles ?? []).filter(b => fog[b.a] === 2 || fog[b.b] === 2); s.z = G.cities.filter(c => (c.broke || c.ring || c.riot) && G.known[p].has(c.id)).map(c => [c.id, (c.broke ? 1 : 0) | (c.ring ? 2 : 0) | (c.riot ? 4 : 0)]); // 무너진 도시, 포위된 도시, 반란이 일어난 도시
   s.h = G.cities.filter(c => G.known[p].has(c.id) && (c.owner === p || fog[c.tile] === 2)).map(c => { const w = c.owner !== p && worksOf(G, c)[0]; return w && !w.wait && fog[w.tile] === 2 ? [c.id, Math.ceil(c.hp), w.id, w.tile, Math.round(w.k * 100)] : [c.id, Math.ceil(c.hp)]; }); // 남의 도시는 짓고 있는 건물 하나만 보인다
   s.f = G.fx.filter(f => f[0] > (sent.fx ?? 0) && (fog[f[1]] === 2 || fog[f[2]] === 2)); sent.fx = G.tick;
@@ -26,8 +26,8 @@ export function snapshotFor(G, p, sent, full = true) {
 }
 export function applySnapshot(G, me, s) {
   G.guest = true; for (const p of s.w ?? []) rebelSlot(G, p); if (s.b) G.battles = s.b; if (s.g) G.religions = s.g[0]; const old = new Map(G.units.map(u => [u.id, u])), S = G.S[me];
-  G.units = s.u.map(([id, k, owner, tile, prog, path, hp, n, r, aboard, corps, hand, rout]) => {
-    const u = { id, kind: KINDS[k], owner, tile, path, progress: Math.max(0, prog) / 1000, still: prog < 0, hp, n, r, in: aboard || 0, corps: corps || 0, hand: !!hand, rout: rout || 0 }, o = old.get(id);
+  G.units = s.u.map(([id, k, owner, tile, prog, path, hp, n, r, aboard, corps, hand]) => {
+    const u = { id, kind: KINDS[k], owner, tile, path, progress: Math.max(0, prog) / 1000, still: prog < 0, hp, n, r, in: aboard || 0, corps: corps || 0, hand: !!hand }, o = old.get(id);
     if (o && !u.still && path.length && o.tile === tile && o.path[0] === path[0] && Math.abs(o.progress - u.progress) < 0.35) u.progress = o.progress + (u.progress - o.progress) * 0.3; // 부드럽게 맞춘다
     return u;
   });

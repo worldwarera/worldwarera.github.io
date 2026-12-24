@@ -35,38 +35,22 @@ export function evict(G) { // 통행 허락이 끝났거나 땅 주인이 바뀌
 }
 
 // ---------- 타일 경계의 전투 ----------
-// 근접 유닛은 맞닿은 경계에서, 사거리가 있는 유닛은 뒤 칸에서 앞줄 너머로 싸운다. 앞 칸의 체력이 정한 만큼 떨어지면 전멸하기 전에 한 칸 물러난다
-export const FALL = 0.3, REST = 12, FLANK = 0.15; // 후퇴 기준, 물러난 뒤 싸우지 못하는 시간(초), 옆에서 돕는 부대 하나마다 오르는 공격
+// 근접 유닛은 맞닿은 경계에서, 사거리가 있는 유닛은 뒤 칸에서 앞줄 너머로 싸운다. 유닛은 스스로 물러나지 않고 끝까지 싸운다
+export const FLANK = 0.15; // 옆에서 돕는 부대 하나마다 오르는 공격
 export const openSides = (G, t) => neighbors(G.map, t).filter(n => !isWater(G.map, n) && G.map.relief[n] !== 2).length;
 export const narrow = (G, t) => openSides(G, t) <= 3; // 좁은 길목
 const line = u => soldier(u) && !UNITS[u.kind].dom && u.hp > 0 && !u.in;
 export function flankers(G, p, t) { // t를 함께 치고 있는 p쪽 근접 부대가 선 칸의 수
-  let n = 0; for (const x of neighbors(G.map, t)) if (G.at.get(x)?.some(u => line(u) && !UNITS[u.kind].range && !(u.rout > G.tick) && (u.owner === p || atWarWith(G, u.owner, p, t)))) n++; return n;
+  let n = 0; for (const x of neighbors(G.map, t)) if (G.at.get(x)?.some(u => line(u) && !UNITS[u.kind].range && (u.owner === p || atWarWith(G, u.owner, p, t)))) n++; return n;
 }
 const atWarWith = (G, a, p, t) => (G.S[p].ally.has(a) || G.S[a].lord === p || G.S[p].lord === a) && (G.at.get(t)?.some(u => clash(G, a, u.owner)) || G.cityAt.get(t) && clash(G, a, G.cityAt.get(t).owner));
 export const flankBonus = (G, p, t) => narrow(G, t) ? 0 : FLANK * Math.min(2, Math.max(0, flankers(G, p, t) - 1));
-function backTile(G, p, kind, n, tile, foes) { // 적에게서 멀어지는 옆 칸. 없으면 -1
-  const near = t => Math.min(9, ...foes.map(f => distance(G.map, f, t))), home = citiesOf(G, p).map(c => c.tile), far = t => Math.min(60, ...home.map(h => distance(G.map, h, t)));
-  return neighbors(G.map, tile).filter(t => { if (!canEnter(G, p, kind, t) || foreignCity(G, p, t) || !mayPass(G, p, G.owner[t]) || near(t) < 2) return false; const l = (G.at.get(t) ?? []).filter(line); return !G.cityAt.get(t) && l.every(u => u.owner === p && u.kind === kind) && l.length + n <= packOf(kind); })
-    .sort((a, b) => near(b) - near(a) || (G.owner[b] === p) - (G.owner[a] === p) || far(a) - far(b))[0] ?? -1;
-}
-export function retreats(G) { // 0.25초에 한 번: 싸우는 칸마다 남은 체력을 재고, 기준보다 낮으면 물러난다
-  const seen = G.lines ??= new Map(), by = new Map(); for (const u of G.units) if (line(u) && G.tick - u.hit < 3 * SEC && !(u.rout > G.tick && u.path.length)) { const k = u.owner + '/' + u.tile; const l = by.get(k); if (l) l.push(u); else by.set(k, [u]); }
-  for (const [k, l] of by) {
-    const e = seen.get(k), full = l.reduce((a, u) => a + UNITS[u.kind].hp, 0), now = l.reduce((a, u) => a + u.hp, 0); if (!e || G.tick - e.at > 8 * SEC) { seen.set(k, { base: full, at: G.tick }); if (e || now / full > 0.5) continue; } const x = seen.get(k); x.at = G.tick; x.base = Math.max(x.base, full);
-    const u = l[0], p = u.owner; if (now / x.base >= FALL || G.cityAt.get(u.tile)?.owner === p) continue; const foes = []; for (const t of within(G.map, u.tile, 2)) if (G.at.get(t)?.some(o => line(o) && clash(G, p, o.owner) && !(o.rout > G.tick)) || t !== u.tile && G.cityAt.get(t) && clash(G, p, G.cityAt.get(t).owner) && !G.cityAt.get(t).broke) foes.push(t); if (!foes.length) continue;
-    const close = foes.filter(t => distance(G.map, t, u.tile) === 1), to = backTile(G, p, u.kind, l.length, u.tile, close.length ? close : foes); if (to < 0) { if (neighbors(G.map, u.tile).some(t => canEnter(G, p, u.kind, t) && mayPass(G, p, G.owner[t]) && !foreignCity(G, p, t) && !(G.at.get(t) ?? []).some(o => clash(G, p, o.owner)) && G.at.get(t)?.length)) continue; for (const o of l) o.corner = G.tick + 3 * SEC; continue; }
-    const g = Math.min(...l.map(o => o.id)), first = !(u.rout > G.tick); for (const o of l) Object.assign(o, { path: [to], goal: to, progress: 0, plan: null, g: l.length > 1 ? g : 0, rout: G.tick + REST * SEC, halt: undefined }); seen.set(p + '/' + to, { base: x.base, at: G.tick }); seen.delete(k);
-    if (first) { sway(G, p, -0.6); const who = G.at.get(close[0] ?? foes[0])?.find(o => clash(G, p, o.owner))?.owner ?? G.cityAt.get(close[0] ?? foes[0])?.owner; if (who !== undefined) { sway(G, who, 0.6); G.tally && (G.tally.falls = (G.tally.falls ?? 0) + 1); } }
-  }
-  if (G.tick % (10 * SEC) === 0) for (const [k, e] of seen) if (G.tick - e.at > 10 * SEC) seen.delete(k);
-}
 // 화면에 보여 줄 전투 목록. 맞닿아 싸우는 두 칸을 묶고, 한 칸은 한 전투의 앞줄에만 선다
 // { a, b: 두 앞 칸, p, q: 두 국가, k: p쪽이 우세한 정도(0~1), c: 도시 번호(도시 전투일 때) }
 const sum = (G, l, foe) => l.reduce((v, u) => v + defense(G, u) * u.hp / 100 * UNITS[u.kind].hit / UNITS[u.kind].rate, 0) * (1 + flankBonus(G, l[0]?.owner ?? 0, foe));
-export const sideOf = (G, p, foe) => { const l = []; for (const t of within(G.map, foe, 3)) for (const u of G.at.get(t) ?? []) if (u.owner === p && line(u) && !(u.rout > G.tick) && distance(G.map, t, foe) <= (UNITS[u.kind].range ?? 1)) l.push(u); return l; };
+export const sideOf = (G, p, foe) => { const l = []; for (const t of within(G.map, foe, 3)) for (const u of G.at.get(t) ?? []) if (u.owner === p && line(u) && distance(G.map, t, foe) <= (UNITS[u.kind].range ?? 1)) l.push(u); return l; };
 export function battles(G) {
-  const hot = new Map(), out = [], used = new Set(); for (const u of G.units) if (line(u) && G.tick - u.last < 6 * SEC && !(u.rout > G.tick)) hot.set(u.tile, [...(hot.get(u.tile) ?? []), u]); const pairs = [];
+  const hot = new Map(), out = [], used = new Set(); for (const u of G.units) if (line(u) && G.tick - u.last < 6 * SEC) hot.set(u.tile, [...(hot.get(u.tile) ?? []), u]); const pairs = [];
   for (const [t, l] of hot) { const p = l[0].owner, reach = Math.max(...l.map(u => UNITS[u.kind].range ?? 1)); for (const x of within(G.map, t, reach)) { if (x === t) continue; const c = G.cityAt.get(x), foe = hot.get(x)?.find(u => clash(G, p, u.owner)), d = distance(G.map, t, x); if (c && clash(G, p, c.owner) && G.tick - c.last < 6 * SEC) pairs.push([d - 0.5, t, x, p, c.owner, c]); else if (foe && t < x) pairs.push([d, t, x, p, foe.owner, null]); } }
   const old = new Set((G.battles ?? []).map(b => b.a + '/' + b.b)); for (const x of pairs) if (old.has(x[1] + '/' + x[2])) x[0] -= 2; // 보이던 전투를 그대로 이어서 보여 준다
   pairs.sort((a, b) => a[0] - b[0] || hot.get(b[1]).length - hot.get(a[1]).length); for (const [, a, b, p, q, c] of pairs) { if (used.has(b) || used.has(a) || out.length > 40) continue; used.add(a); used.add(b); for (const [t, l] of hot) if (l[0].owner === p && distance(G.map, t, b) <= (UNITS[l[0].kind].range ?? 1)) used.add(t); else if (l[0].owner === q && distance(G.map, t, a) <= (UNITS[l[0].kind].range ?? 1)) used.add(t);
@@ -75,7 +59,7 @@ export function battles(G) {
 }
 // 전투 막대를 눌렀을 때 보여 줄 까닭
 export function whyBattle(G, b) {
-  const { map } = G, one = (p, own, foe) => { const l = sideOf(G, p, foe), kinds = {}; for (const u of l) kinds[u.kind] = (kinds[u.kind] ?? 0) + 1; const good = []; if (map.relief[own] === 1) good.push('언덕에서 싸움 +25%'); if (map.feature[own]) good.push('숲에서 싸움 +20%'); const f = flankBonus(G, p, foe), n = flankers(G, p, foe); if (f) good.push(`옆 칸에서 함께 공격 +${Math.round(f * 100)}%`); else if (n > 1 && narrow(G, foe)) good.push('좁은 길목이라 옆에서 돕지 못함'); if (G.S[p].sup < 40) good.push(`낮은 전쟁 지지도 ${G.S[p].sup < 20 ? '-20%' : '-10%'}`); if (l.some(u => u.corner > G.tick)) good.push('물러날 곳이 없어 피해 +50%'); return { p, kinds, hp: l.length ? l.reduce((a, u) => a + health(u), 0) / l.length : 0, good }; };
+  const { map } = G, one = (p, own, foe) => { const l = sideOf(G, p, foe), kinds = {}; for (const u of l) kinds[u.kind] = (kinds[u.kind] ?? 0) + 1; const good = []; if (map.relief[own] === 1) good.push('언덕에서 싸움 +25%'); if (map.feature[own]) good.push('숲에서 싸움 +20%'); const f = flankBonus(G, p, foe), n = flankers(G, p, foe); if (f) good.push(`옆 칸에서 함께 공격 +${Math.round(f * 100)}%`); else if (n > 1 && narrow(G, foe)) good.push('좁은 길목이라 옆에서 돕지 못함'); if (G.S[p].sup < 40) good.push(`낮은 전쟁 지지도 ${G.S[p].sup < 20 ? '-20%' : '-10%'}`); return { p, kinds, hp: l.length ? l.reduce((a, u) => a + health(u), 0) / l.length : 0, good }; };
   return [one(b.p, b.a, b.b), one(b.q, b.b, b.a)];
 }
 

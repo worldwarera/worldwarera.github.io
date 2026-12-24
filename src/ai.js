@@ -78,7 +78,7 @@ function think(G, p, m) {
     if (home) { if (distance(map, u.tile, home.tile) > 2 && idle(u) && paths++ < 40) go(u, home.tile); continue; }
     if (front) {
       if (UNITS[u.kind].dom !== 'air' && walks(u, front.tile)) { strikers.push(u); continue; }
-      const to = health(u) >= 0.35 && m.go && walks(u, front.tile) || distance(map, u.tile, front.tile) <= 1 ? front.tile : m.rally; if (!walks(u, to)) continue; const d = distance(map, u.tile, to), stop = m.go && to === front.tile ? UNITS[u.kind].range ?? 1 : 5; // 도시에 다 들어가지 못하면 둘레에 선다
+      const to = m.go && walks(u, front.tile) || distance(map, u.tile, front.tile) <= 1 ? front.tile : m.rally; if (!walks(u, to)) continue; const d = distance(map, u.tile, to), stop = m.go && to === front.tile ? UNITS[u.kind].range ?? 1 : 5; // 도시에 다 들어가지 못하면 둘레에 선다
       if (d > stop && (u.aim !== to || idle(u)) && paths++ < 40) go(u, to); continue;
     }
     if (idle(u) && rng.next() < 0.03 && paths++ < 6) { const near = within(map, rng.pick(cities).tile, 3).filter(t => fog[t] && canEnter(G, p, u.kind, t) && (UNITS[u.kind].dom || !isWater(map, t)) && G.owner[t] === p && walks(u, t)); if (near.length) { const to = rng.pick(near); for (const x of field) if (x.tile === u.tile && x.kind === u.kind && idle(x)) go(x, to); } }
@@ -96,7 +96,7 @@ function homeland(G, p, m, cities, do_) { // 내정: 사건에 답하고, 불만
 const lands = landsOf;
 function sail(G, p, m, front, field, ships, cities, go, idle, do_) { // 바다 건너로 쳐들어갈 때는 항구에 모여 배에 타고, 적의 바닷가에 함께 내린다
   const { map } = G, id = lands(G), there = id[front.tile], busy = new Set(), home = field.filter(u => !u.in && !isWater(map, u.tile) && id[u.tile] !== there && health(u) >= 0.35), near = c => distance(map, c.tile, front.tile);
-  const base = cities.some(c => id[c.tile] === there); if (!base) for (const u of field) if (!u.in && id[u.tile] === there && health(u) >= 0.35) { busy.add(u.id); const d = distance(map, u.tile, front.tile); if (d > (UNITS[u.kind].range ?? 1) && (u.aim !== front.tile || idle(u))) go(u, front.tile); } // 이미 건너간 군대는 바로 나아간다
+  const base = cities.some(c => id[c.tile] === there); if (!base) for (const u of field) if (!u.in && id[u.tile] === there) { busy.add(u.id); const d = distance(map, u.tile, front.tile); if (d > (UNITS[u.kind].range ?? 1) && (u.aim !== front.tile || idle(u))) go(u, front.tile); } // 이미 건너간 군대는 바로 나아간다
   if (base && home.length < 4) { m.sail = null; return busy; } m.over = G.tick; if ((m.rest ?? 0) > G.tick) return busy; // 건너편에 도시가 있어도 군대는 배로 보낸다
   const S = m.sail ??= { at: G.tick, go: false, port: null, ships: [] }, port = cities.find(c => c.id === S.port) ?? cities.filter(c => coastal(G, c)).map(c => [near(c) - 3 * Math.min(4, home.filter(u => id[u.tile] === id[c.tile]).length), c]).sort((a, b) => a[0] - b[0])[0]?.[1];
   const aboard = s => field.filter(u => u.in === s.id).length, load = l => l.reduce((n, s) => n + aboard(s), 0); let fleet = ships.filter(s => S.ships.includes(s.id)); if (!port) { m.sail = null; return busy; } S.port = port.id;

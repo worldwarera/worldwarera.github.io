@@ -58,7 +58,7 @@ export function split(G, list) {
   return ok ? '' : '옆에 나눠 설 빈 칸이 없습니다';
 }
 export function widen(G, p, list) { // 한 칸에 뭉쳐 싸우는 부대에서 뒤에 있는 유닛을 옆의 빈 칸으로 보내 앞줄을 넓힌다
-  const by = new Map(); for (const u of list) if (soldier(u) && !u.in && !UNITS[u.kind].dom && !u.path.length && !(u.rout > G.tick)) { const k = u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); }
+  const by = new Map(); for (const u of list) if (soldier(u) && !u.in && !UNITS[u.kind].dom && !u.path.length) { const k = u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); }
   for (const s of by.values()) { if (s.length <= WIDE || G.cityAt.get(s[0].tile)?.owner === p) continue; const { kind, tile } = s[0], r = UNITS[kind].range ?? 1, foes = within(G.map, tile, r).filter(t => t !== tile && !G.cityAt.get(t) && G.fog[p][t] === 2 && hostileAt(G, p, t)); if (!foes.length) continue;
     const go = s.sort((a, b) => a.id - b.id).slice(Math.ceil(s.length / 2)), m = crowds(G, p, go), t = within(G.map, tile, 2).filter(t => !m.has(t) && open(G, p, kind, t, m, go.length) && !isWater(G.map, t) && foes.some(f => distance(G.map, f, t) <= r)).sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile))[0]; if (t !== undefined && march(G, go, [t])) for (const u of go) u.wide = G.tick; }
 }
