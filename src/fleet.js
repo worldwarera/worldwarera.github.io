@@ -63,9 +63,3 @@ export function cross(G, p, c, list, goal, wait, close = NEAR) {
   const meet = ships.filter(s => distance(map, s.tile, S.off) <= 4); if (wait || meet.length < ships.length && late < 120) { berth(G, ships.filter(s => distance(map, s.tile, S.off) > 3), docks(G, p, S.off, S.drop)); return here; }
   let bad = 0; for (const s of meet) if (still(s) && land(G, s, S.drop)) bad++; if (bad) S.tries = (S.tries ?? 0) + 1; if (S.tries > 5) { S.bad.push(S.drop); const v = voyage(G, p, ships.flatMap(s => cargo(G, s)), goal, S.bad); if (v) Object.assign(S, v, { tries: 0, at: G.tick }); else S.bad = []; } return here;
 }
-export function escort(G, p, list, T, wait) { // 군단에 든 배: 태울 일이 없으면 바닷가 목표를 포격하거나, 우리 도시에 다가온 적 배를 쫓는다
-  const free = list.filter(s => !s.fleet && still(s) && !s.plan?.length && !cargo(G, s).length); if (!free.length) return; const hurt = free.filter(s => health(s) < 0.4), ok = free.filter(s => !hurt.includes(s));
-  const home = u => citiesOf(G, p).map(c => c.tile).sort((a, b) => distance(G.map, a, u.tile) - distance(G.map, b, u.tile)).slice(0, 4).map(t => within(G.map, t, 3).find(n => wet(G, p, n))).find(t => t !== undefined); for (const s of hurt) { const t = home(s); if (t !== undefined && distance(G.map, s.tile, t) > 2) order(G, s, t); }
-  if (!ok.length) return; if (T && !wait) { const go = ok.filter(s => { const r = UNITS[s.kind].range; return distance(G.map, s.tile, T.tile) > r && within(G.map, T.tile, r).some(t => wet(G, p, t)); }); if (go.length) send(G, go, T.tile); return; }
-  let foe; for (const [t, l] of G.at) if (G.fog[p][t] === 2 && wet(G, p, t) && l[0].owner !== p && hostileAt(G, p, t) && citiesOf(G, p).some(c => distance(G.map, c.tile, t) <= 5)) { foe = t; break; } if (foe !== undefined) { const go = ok.filter(s => distance(G.map, s.tile, foe) > UNITS[s.kind].range && distance(G.map, s.tile, foe) < 16); if (go.length) send(G, go, foe); }
-}

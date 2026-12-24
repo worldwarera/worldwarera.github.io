@@ -201,15 +201,16 @@ export const cityStr = (G, c) => (TOWN[G.S[c.owner].era] + c.pop * 0.4 + (c.capi
 // ---------- 도시 자동 생산 ----------
 export const latest = (G, p, kind) => { for (let up = UNITS[kind].up; up && has(G, p, UNITS[up].tech) && hasResource(G, p, UNITS[up].res); up = UNITS[kind].up) kind = up; return kind; }; // 더 좋은 유닛이 나오면 그것으로 바꿔 만든다
 export const broke = (G, p) => G.S[p].gold < 15 && G.S[p].inc.gold < 0; // 금이 바닥나면 유닛 자동 생산을 쉰다
-export const byHand = id => id === 'settler' || id === 'scout'; // 도시에서 직접 뽑는 유닛. 싸우는 유닛은 군단이 뽑는다
+export const homey = id => id === 'settler' || id === 'scout'; // 도시 안에서 나오고 머물 수 있는 유닛은 이 둘뿐이다
+export const byHand = id => homey(id) || UNITS[id]?.dom === 'sea'; // 도시에서 직접 뽑는 유닛: 개척자, 정찰병, 배. 싸우는 유닛은 군단이 뽑는다
 export function slips(G, c) { // 도시가 만든 배가 나타날 수 있는 바다. 닿는 바다가 여럿이면 가장 넓은 곳
   const l = (coastal(G, c) ? neighbors(G.map, c.tile) : seaOf(G, c).sort((a, b) => distance(G.map, a, c.tile) - distance(G.map, b, c.tile))).filter(n => G.map.terrain[n] === T.COAST), size = seasOf(G), top = Math.max(0, ...l.map(t => size[t])); return l.filter(t => size[t] === top);
 }
 function finish(G, c, key) {
   const { t, id, def, by } = itemOf(key), p = by >= 0 && G.S[by].alive && runs(G, by, c) ? by : c.owner, guest = p !== c.owner;
   if (t === 'u') {
-    const want = UNITS[id].dom === 'sea'; const spot = !want ? beside(G, p, id, c.tile) : slips(G, c).filter(n => !hostileAt(G, p, n)).sort((a, b) => (G.at.get(a)?.length ?? 0) - (G.at.get(b)?.length ?? 0))[0] ?? c.tile;
-    if (id === 'settler') { c.pop = Math.max(1, c.pop - 1); } const u = addUnit(G, id, p, spot), at = !byHand(id) && G.S[p].corps.length ? -1 : c.rally >= 0 && !guest ? c.rally : fighter(id) ? G.S[p].rally : -1; if (at >= 0 && at !== spot) order(G, u, at); // 도시의 집결지, 없으면 나라 전체의 집결지로 간다
+    const want = UNITS[id].dom === 'sea'; const spot = homey(id) && !guest ? c.tile : !want ? beside(G, p, id, c.tile) : slips(G, c).filter(n => !hostileAt(G, p, n)).sort((a, b) => (G.at.get(a)?.length ?? 0) - (G.at.get(b)?.length ?? 0))[0] ?? c.tile;
+    if (id === 'settler') { c.pop = Math.max(1, c.pop - 1); } const u = addUnit(G, id, p, spot), at = want || !byHand(id) && G.S[p].corps.length ? -1 : c.rally >= 0 && !guest ? c.rally : fighter(id) ? G.S[p].rally : -1; if (at >= 0 && at !== spot) order(G, u, at); // 도시의 집결지, 없으면 나라 전체의 집결지로 간다
   } else if (t === 'b') { c.b.push(id); recalc(G, c); G.cityRev++; }
   else { G.S[p].project++; sayAll(G, `${G.nations[p].name}: ${def.name} 성공`); if (G.S[p].project >= Object.keys(PROJECTS).length) win(G, p, 'science'); }
   if (!(t === 'u' && !byHand(id) && G.S[p].corps.length)) { say(G, p, `${c.name}: ${def.name} 완성`); if (guest) say(G, c.owner, `${c.name}: ${G.nations[p].name}의 ${def.name} 완성`); }
@@ -428,7 +429,7 @@ function fight(G) {
     for (const t of within(G.map, u.tile, d.range ?? 1)) {
       if (G.fog[u.owner][t] !== 2) continue; const c = G.cityAt.get(t), melee = !d.range;
       if (c && clash(G, u.owner, c.owner) && !c.broke) { const v = 40 + (t === aim ? 100 : 0) + (d.siege ? 50 : 0); if (v > best) { best = v; foe = c; } continue; }
-      if (c?.broke && melee && !d.dom && clash(G, u.owner, c.owner) && !G.at.get(t)?.some(o => o.hp > 0 && !o.in && UNITS[o.kind].str && o.owner !== u.owner && clash(G, u.owner, o.owner))) { capture(G, u, c); foe = null; best = 1e9; break; }
+      if (c?.broke && melee && !d.dom && clash(G, u.owner, c.owner) && !G.at.get(t)?.some(o => o.hp > 0 && !o.in && UNITS[o.kind].str && o.kind !== 'scout' && o.owner !== u.owner && clash(G, u.owner, o.owner))) { capture(G, u, c); foe = null; best = 1e9; break; }
       for (const o of G.at.get(t) ?? []) if (o.hp > 0 && clash(G, u.owner, o.owner)) { const od = UNITS[o.kind].dom; if (melee && od === 'air') continue; if (melee && (d.dom === 'sea') !== isWater(G.map, t)) continue; const v = 60 - health(o) * 6 + (u.id * 31 + o.id * 17) % 12 + (t === aim ? 100 : 0) + (UNITS[o.kind].str ? 0 : -20); if (v > best) { best = v; foe = o; } }
     }
     if (foe) strike(G, u, foe);

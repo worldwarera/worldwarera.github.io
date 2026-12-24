@@ -9,20 +9,20 @@ import { clash, isRebel, mayPass, prepLeft } from './war.js';
 import { joinFight } from './tactics.js';
 import { rebelsOf } from './home.js';
 import { frontOf, holdLine, nextGoal } from './front.js';
-import { cross, escort, release, shipKind, voyage, NEAR } from './fleet.js';
+import { cross, release, shipKind, voyage, NEAR } from './fleet.js';
 
 export const corpsMax = era => 2 + Math.floor(era / 2), CORPS_SIZE = 40, SIZES = { 8: '작게', 16: '보통', 30: '크게' };
 export const TYPES = { // 이름, 하는 일, 나누는 비율. 남는 자리는 앞줄의 보병이 채운다
   atk: ['공격형', '공성 유닛이 많아 도시를 잘 빼앗음', { siege: 0.3, shot: 0.15, fast: 0.1, air: 0.1 }], def: ['방어형', '튼튼한 앞줄과 쏘는 유닛으로 막음', { shot: 0.35, siege: 0.1 }],
-  fast: ['기동형', '빠른 유닛으로 급히 달려감', { fast: 0.6, shot: 0.15, air: 0.1 }], sea: ['해군', '바다에서 싸우고 군대를 태움', null] };
-export const joins = kind => UNITS[kind].str > 0 && kind !== 'scout'; // 군단에 들어가는 유닛: 육군, 배, 항공기
+  fast: ['기동형', '빠른 유닛으로 급히 달려감', { fast: 0.6, shot: 0.15, air: 0.1 }] };
+export const joins = kind => UNITS[kind].str > 0 && kind !== 'scout' && UNITS[kind].dom !== 'sea'; // 군단에 들어가는 유닛: 육군, 항공기. 배는 도시에서 직접 뽑는다
 export const newer = (G, p, kind) => { let k = kind; for (let up = UNITS[k].up; up && has(G, p, UNITS[up].tech) && hasResource(G, p, UNITS[up].res); up = UNITS[k].up) k = up; return k; };
 const role = k => { const d = UNITS[k]; return d.dom ?? (d.siege ? 'siege' : d.range ? 'shot' : k !== 'mech' && d.speed > 1.2 ? 'fast' : 'line'); };
 export const troops = (G, p, id) => G.units.filter(u => u.owner === p && u.corps === id && u.hp > 0);
 export const missing = (G, p, c) => { const l = troops(G, p, c.id).slice(), out = {}, isA = (a, b) => role(a) === role(b); for (const k in c.want) { let n = c.want[k]; for (let i = l.length - 1; i >= 0 && n > 0; i--) if (l[i].kind === k) { l.splice(i, 1); n--; } for (let i = l.length - 1; i >= 0 && n > 0; i--) if (isA(l[i].kind, k)) { l.splice(i, 1); n--; } if (n > 0) out[k] = n; } return out; };
 export const recruits = (G, p) => Object.keys(UNITS).filter(k => joins(k) && has(G, p, UNITS[k].tech) && newer(G, p, k) === k); // 군단이 만들 수 있는 유닛. 개량할 수 있게 된 옛 유닛은 뺀다
 export function recommend(G, p, c, size = c.size) { // 종류와 크기에 맞는 구성: 지금 만들 수 있는 가장 좋은 유닛을 알맞게 섞는다. 더 좋은 유닛이 나오면 저절로 바뀐다
-  const parts = TYPES[c.type]?.[2], out = {}, ks = recruits(G, p).filter(k => hasResource(G, p, UNITS[k].res)), best = f => ks.filter(f).sort((a, b) => UNITS[b].str - UNITS[a].str)[0]; if (c.type === 'sea') { const k = best(k => role(k) === 'sea'); if (k) out[k] = Math.ceil(size / 3); return out; } if (!parts) return out;
+  const parts = TYPES[c.type]?.[2], out = {}, ks = recruits(G, p).filter(k => hasResource(G, p, UNITS[k].res)), best = f => ks.filter(f).sort((a, b) => UNITS[b].str - UNITS[a].str)[0]; if (!parts) return out;
   let left = size; for (const r in parts) { const k = best(k => role(k) === r), m = k ? Math.round(size * parts[r]) : 0; if (m) { out[k] = m; left -= m; } } const line = best(k => role(k) === 'line') ?? best(k => !UNITS[k].dom); out[line] = (out[line] ?? 0) + left; return out;
 }
 const make = (G, s) => ({ id: G.nextId++, n: [1, 2, 3, 4, 5].find(n => !s.corps.some(c => c.n === n)) ?? 1, want: {}, order: 'stay', spot: -1, target: -1, foe: -1, push: false, type: '', size: 16, sea: false, sail: null, fill: false, call: 0, st: {}, ask: '' });
@@ -35,7 +35,7 @@ export function corpsCommand(G, p, cmd) {
   if (!c) return '없는 군단입니다';
   switch (cmd.do) {
     case 'drop': release(G, c.id); s.corps = s.corps.filter(x => x !== c); for (const u of troops(G, p, c.id)) u.corps = 0; return '';
-    case 'type': if (!Object.hasOwn(TYPES, cmd.type)) return '잘못된 명령입니다'; if (cmd.type === 'sea' && !recruits(G, p).some(k => role(k) === 'sea')) return '항해술을 연구해야 해군을 만들 수 있습니다'; c.type = cmd.type; c.call = 0; c.want = recommend(G, p, c); enlist(G, p, c, true); return '';
+    case 'type': if (!Object.hasOwn(TYPES, cmd.type)) return '잘못된 명령입니다'; c.type = cmd.type; c.call = 0; c.want = recommend(G, p, c); enlist(G, p, c, true); return '';
     case 'size': if (!Object.hasOwn(SIZES, cmd.n)) return '잘못된 명령입니다'; c.size = +cmd.n; c.call = 0; c.want = recommend(G, p, c); enlist(G, p, c, true); return '';
     case 'sea': if (cmd.on === true && !has(G, p, 'sailing')) return '배를 타려면 항해술을 연구해야 합니다'; c.sea = cmd.on === true; if (!c.sea && c.sail?.step === 'muster') { release(G, c.id); c.sail = null; } return '';
     case 'sail': if (c.sail?.step !== 'muster') return '배를 기다리는 중이 아닙니다'; if (!c.sail.cap) return '아직 탈 수 있는 배가 없습니다'; c.sail.go = true; return '';
@@ -147,7 +147,7 @@ export function corpsTick(G) { // 1초에 한 번
       const stay = c.order === 'stay', line = c.order === 'front' && !c.push, post = stay ? c.spot : line ? c.st.posts?.[0] ?? -1 : mob; const base = chief(men), aboard = men.find(u => u.in), homeless = base !== undefined && !cities.some(x => id[x.tile] === id[base]);
       const goal = T?.tile ?? (post >= 0 ? post : aboard || homeless && !stay ? nearCity(G, p, aboard?.tile ?? base).tile : -1), ride = goal >= 0 && (aboard || c.sea && men.some(u => T ? u.shore !== goal && distance(G.map, u.tile, goal) > NEAR : id[u.tile] !== id[goal]));
       let here = men; if (ride) { here = cross(G, p, c, men, goal, !!T && prepLeft(G, p, T.owner) > 0, T ? NEAR : Infinity); if (c.sail?.step === 'sail') c.st.rally = c.sail.drop; } else if (c.sail) { release(G, c.id); c.sail = null; }
-      escort(G, p, by('sea'), T, !!T && prepLeft(G, p, T.owner) > 0); if (T && ride && !here.length) continue; const list = [...here, ...air]; if (!list.length) continue;
+      if (T && ride && !here.length) continue; const list = [...here, ...air]; if (!list.length) continue;
       if (stay) station(G, p, list, c); else if (mob >= 0) hunt(G, p, list, mob, R); else if (line) holdLine(G, p, list, c); else drive(G, p, list, { order: T ? 'attack' : c.order, target: T, rally: T && id[c.st.rally] === id[T.tile] ? c.st.rally : undefined }, c.st);
     }
   });

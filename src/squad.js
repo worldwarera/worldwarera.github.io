@@ -3,11 +3,11 @@
 import { distance, within } from './hex.js';
 import { isWater, landsOf } from './mapgen.js';
 import { UNITS } from './data.js';
-import { SEC, order, findPath, canEnter, hostileAt, foreignCity, locked } from './sim.js';
+import { SEC, order, findPath, canEnter, hostileAt, foreignCity, homey, locked } from './sim.js';
 
 export const soldier = u => UNITS[u.kind].str > 0 && u.kind !== 'scout'; // 정찰병, 개척자, 선교사는 어느 칸에나 함께 설 수 있다
 export const packOf = kind => UNITS[kind].pack ?? 10;
-export function beside(G, p, kind, tile) { // 도시에는 아무도 머물지 않는다. 새 유닛이나 도시에 온 유닛이 설 바깥 칸. 자리가 없으면 도시 칸
+export function beside(G, p, kind, tile) { // 도시에는 개척자와 정찰병만 머문다. 새 유닛이나 도시에 온 유닛이 설 바깥 칸. 자리가 없으면 도시 칸
   const id = landsOf(G), man = UNITS[kind].str > 0 && kind !== 'scout', l = t => (G.at.get(t) ?? []).filter(soldier); return within(G.map, tile, 3).filter(t => t !== tile && canEnter(G, p, kind, t) && (UNITS[kind].dom || id[t] === id[tile]) && !G.cityAt.get(t) && !hostileAt(G, p, t) && (!man || l(t).every(u => u.owner === p && u.kind === kind) && l(t).length < packOf(kind)))
     .sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile) || (man ? l(b).length - l(a).length : 0))[0] ?? tile;
 }
@@ -96,7 +96,7 @@ export function squadTick(G) { // 부대가 다 모이면 다음 칸으로 함�
 }
 export function settle(G) { // 1초에 한 번: 한 칸에 너무 많거나 종류가 섞여 서 있으면 옆 칸으로 나눠 선다
   for (const [t, l] of [...G.at]) {
-    const c = G.cityAt.get(t); if (l.length < 2 && !c) continue; if (c) for (const u of l) if (!soldier(u) && u.owner === c.owner && !u.path.length && !u.board) { const x = beside(G, u.owner, u.kind, t); if (x !== t) order(G, u, x); } for (const p of new Set(l.map(u => u.owner))) {
+    const c = G.cityAt.get(t); if (l.length < 2 && !c) continue; if (c) for (const u of l) if (!soldier(u) && !homey(u.kind) && u.owner === c.owner && !u.path.length && !u.board) { const x = beside(G, u.owner, u.kind, t); if (x !== t) order(G, u, x); } for (const p of new Set(l.map(u => u.owner))) {
       const idle = l.filter(u => u.owner === p && u.hp > 0 && soldier(u) && !u.board && (!u.path.length && (!u.plan?.length || G.tick - (u.late ?? 0) > 3 * SEC) || u.path.length && !u.progress && hostileAt(G, p, u.path[0]))); if (idle.length < 2 && c?.owner !== p) continue; const kinds = new Map(); for (const u of idle) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u]); let out = [];
       if (c?.owner === p) out = idle;
       else { const [keep, ...rest] = [...kinds.values()].map(l => l.sort((a, b) => !!a.path.length - !!b.path.length || (a.g || a.id) - (b.g || b.id) || a.id - b.id)).sort((a, b) => b.length - a.length || a[0].id - b[0].id); out = [...keep.slice(packOf(keep[0].kind)), ...rest.flat()]; }
