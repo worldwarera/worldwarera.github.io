@@ -1,5 +1,5 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
-import { command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, routeProblem, capLost, moveProblem, say, SEC } from './sim.js';
+import { LINES, command, foundProblem, canEnter, citiesOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, routeProblem, capLost, moveProblem, say, SEC } from './sim.js';
 import { taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, hostile, pleaProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { maxReligions, guarded, openTo, religionOf, foundReligionProblem, reformProblem, banned, banProblem, heretic, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
@@ -161,20 +161,30 @@ function produce(G, p, m, units, army, cities, do_) {
   const queuedArmy = cities.reduce((a, c) => a + c.queue.filter(q => q[0] === 'u' && !['u:settler', 'u:scout'].includes(q)).length, 0), have = army.length + queuedArmy;
   const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.gold > 2000 && s.inc.gold > 0 ? 0.6 : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.4 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
-    if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
+    if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null; // 유닛 줄
     if ((have < cities.length || !m.guards?.has(c.id) && !G.at.get(c.tile)?.some(u => u.owner === p && UNITS[u.kind].str && u.kind !== 'scout')) && can('u:warrior')) pick = bestUnit(G, c, st);
     else if (can('u:scout') && count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
     else if (!war && can('u:settler') && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= allSites(G, p, m, cities, units)).length > count('settler')) pick = 'u:settler';
-    if (!pick) for (const k in PROJECTS) if (can('p:' + k) && c === cities.slice().sort((a, b) => b.y.prod - a.y.prod)[0]) pick = 'p:' + k;
-    if (!pick) {
-      const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 5 : 0.8) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0) - (buildKeep(c.b.length + 1) - buildKeep(c.b.length)) * (s.inc.gold < 0 ? 4 : st.gold * 0.6)) * big / b.cost + (b.sea && !cities.some(x => portOk(G, x) || x.queue.includes('b:' + k)) ? 0.07 : 0)]; }); // 배를 만들 도시가 하나는 있어야 한다
+    if (!pick) { const opts = [];
       if (have < want && rich && can('u:warrior')) opts.push([bestUnit(G, c, st), 0.045 * st.army * (war ? 3 : 1) * (1 - have / want * 0.6)]);
       const ship = portOk(G, c) && ['battleship', 'frigate', 'galley'].find(k => can('u:' + k)); if (ship && rich) { const ships = army.filter(u => UNITS[u.kind].dom === 'sea').length + cities.reduce((a, x) => a + x.queue.filter(q => UNITS[q.slice(2)]?.dom === 'sea').length, 0), goal = cities.filter(x => coastal(G, x)).length * (G.opts.type === 'pangaea' ? 0.15 : 0.35) * (0.7 + st.army * 0.3) * (war ? 1.5 : 1) + (G.tick - (m.over ?? -1e9) < 60 * SEC ? 2 : 0) + (units.some(u => u.over >= 0) || m.wantShip ? 1 : 0); if (ships < goal) opts.push(['u:' + ship, 0.05 * (1 - ships / goal * 0.6) * (war ? 2 : 1) * (G.tick - (m.over ?? -1e9) < 60 * SEC && ships < 2 || ships < 1 && units.some(u => u.over >= 0) ? 4 : 1)]); }
-      opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0]; else if (rich && have < want * 1.3 && can('u:warrior')) pick = bestUnit(G, c, st);
+      opts.sort((a, b) => b[1] - a[1]); if (opts.length) pick = opts[0][0]; else if (rich && have < want * 1.3 && c.bq.length === 0 && c.b.length > 4 && can('u:warrior')) pick = bestUnit(G, c, st);
     }
     if (pick) do_({ t: 'build', city: c.id, item: pick });
   }
-  if (every(G, m, 'buy', 6)) for (let i = 0; i < 4; i++) { const c = cities.filter(x => x.queue.length && x.queue[0][0] !== 'p' && x.progress > 0 && x.progress < 1e8).sort((a, b) => (war ? (b.queue[0][0] === 'u') - (a.queue[0][0] === 'u') : 0) || buyCost(G, a) - buyCost(G, b))[0]; if (c && s.gold > buyCost(G, c) + (war ? 10 : 60 + s.era * 40)) do_({ t: 'buy', city: c.id }); else break; }
+  for (const c of cities) { // 건물 줄. 과학 계획도 여기서 한다
+    if (!ripe(G, m, 'b' + c.id, !c.bq.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
+    for (const k in PROJECTS) if (can('p:' + k) && c === cities.slice().sort((a, b) => b.y.prod - a.y.prod)[0]) pick = 'p:' + k;
+    if (!pick) {
+      const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 5 : 0.8) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0) - (buildKeep(c.b.length + 1) - buildKeep(c.b.length)) * (s.inc.gold < 0 ? 4 : st.gold * 0.6)) * big / b.cost + (b.sea && !cities.some(x => portOk(G, x) || x.bq.includes('b:' + k)) ? 0.07 : 0)]; }); // 배를 만들 도시가 하나는 있어야 한다
+      opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0];
+    }
+    if (pick) do_({ t: 'build', city: c.id, item: pick });
+  }
+  if (every(G, m, 'buy', 6)) for (let i = 0; i < 4; i++) {
+    const [best] = cities.flatMap(c => Object.entries(LINES).filter(([, l]) => c[l.q].length && c[l.q][0][0] !== 'p' && c[l.p] > 0 && c[l.p] < 1e8).map(([line, l]) => ({ c, line, g: buyCost(G, c, l) }))).sort((a, b) => (war ? (b.line === 'u') - (a.line === 'u') : 0) || a.g - b.g);
+    if (best && s.gold > best.g + (war ? 10 : 60 + s.era * 40)) do_({ t: 'buy', city: best.c.id, line: best.line }); else break;
+  }
 }
 function bestUnit(G, c, st) {
   const p = c.owner, list = Object.keys(UNITS).filter(k => UNITS[k].str && k !== 'scout' && UNITS[k].dom !== 'sea' && !buildProblem(G, c, 'u:' + k)).filter(k => { const up = UNITS[k].up; return !(up && !buildProblem(G, c, 'u:' + up)); });
