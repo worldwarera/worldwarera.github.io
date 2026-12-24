@@ -4,7 +4,7 @@ import { Peer } from 'peerjs';
 import { command, cleanOpts, createGame } from './sim.js';
 import { snapshotFor } from './sync.js';
 
-export const VERSION = '0.22.2', MAX_HUMANS = 8;
+export const VERSION = '0.23.0', MAX_HUMANS = 8;
 const PREFIX = 'worldwarera-', DEAD_MS = 30000, QUIET_MS = 20000; // 이만큼 소식이 없으면 끊긴 것으로 본다. 방장은 참가자보다 더 오래 기다린다
 const SIGNAL = ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']; // 연결 서버만 끊긴 경우. 이미 이어진 친구와는 계속 통한다
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -29,7 +29,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
   const seats = [{ name: cleanName(name), token: null, conn: null, human: true, look }]; // 순서가 곧 국가 번호
   let G = null, code = newCode(), peer, closed = false, opened = false, settings = cleanOpts(opts), tries = 0, synced = Date.now();
   const send = (s, m) => { if (s.conn?.open) try { s.conn.send(m); } catch { /* 끊긴 연결은 아래에서 정리된다 */ } };
-  const people = () => seats.map(s => ({ name: s.name, human: s.human }));
+  const people = () => seats.map(s => ({ name: s.name, human: s.human, ready: s === seats[0] || !!s.ready }));
   const looks = (last = -1) => { settleLooks(settings, seats.map(s => s.look || 0), last).forEach((v, i) => { seats[i].look = v; }); settings.look = seats.map(s => s.look).join('.'); }; // last: 방금 이름과 국기를 바꾼 자리
   const lobby = last => { looks(last); seats.forEach((s, i) => send(s, { t: 'lobby', people: people(), you: i, opts: settings })); on.lobby(people(), settings); };
   const begin = s => { const i = seats.indexOf(s); s.sent = {}; send(s, { t: 'start', opts: G.opts, you: i, people: people(), fog: Array.from(G.fog[i]).join('') }); };
@@ -57,6 +57,7 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
         if (!m || typeof m !== 'object') return; const s = seats.find(x => x.conn === conn); if (s) s.seen = Date.now(); if (m.t === 'ping') { if (conn.open) conn.send({ t: 'pong' }); return; } // 대기실에서는 보낼 소식이 없으므로 대답이라도 해야 참가자가 끊긴 줄 알지 않는다
         if (m.t === 'hello') hello(conn, m);
         else if (m.t === 'look' && s && !G) { s.look = cleanLook(m.look); lobby(seats.indexOf(s)); }
+        else if (m.t === 'ready' && s && !G) { s.ready = m.on === true; lobby(); }
         else if (m.t === 'cmd' && s && G) { const why = command(G, seats.indexOf(s), m.c); s.force = true; if (why) send(s, { t: 'msg', m: why }); }
       });
       conn.on('close', () => drop(conn)); conn.on('error', () => drop(conn));
@@ -67,8 +68,9 @@ export function hostRoom({ name, opts, on, fixed = '', onTaken, look = 0 }) {
   return {
     set(o) { settings = cleanOpts(o); settings.players = Math.max(settings.players, seats.length); lobby(); },
     look(n) { seats[0].look = cleanLook(n); lobby(0); },
-    start() { looks(); G = createGame(settings); seats.forEach(s => s.conn && begin(s)); return { G, people: people() }; },
-    again() { G = null; for (let i = seats.length - 1; i > 0; i--) if (!seats[i].conn) seats.splice(i, 1); seats.forEach(s => { s.human = true; }); lobby(); }, // 같은 사람들과 대기실로
+    start() { if (!people().every(x => x.ready)) return null; looks(); // 참가자가 모두 준비해야 시작한다
+      G = createGame(settings); seats.forEach(s => s.conn && begin(s)); return { G, people: people() }; },
+    again() { G = null; for (let i = seats.length - 1; i > 0; i--) if (!seats[i].conn) seats.splice(i, 1); seats.forEach(s => { s.human = true; s.ready = false; }); lobby(); }, // 같은 사람들과 대기실로
     isAI: p => !seats[p]?.human,
     sync() { // 0.2초마다
       const now = Date.now(); if (now - synced > 3000) for (const s of seats) s.seen = now; synced = now; // 방장 컴퓨터가 잠깐 멈췄다면 참가자 탓이 아니다
@@ -107,7 +109,7 @@ export function joinRoom({ code, name, on, fixed = '', onMissing, look = () => 0
   timer = setInterval(() => { const now = Date.now(); if (now - beat > 5000) last = now; beat = now; // 지도를 펼치느라 화면이 멈췄거나 다른 탭에 있었다면 그동안은 세지 않는다
     if (conn?.open) try { conn.send({ t: 'ping' }); } catch { /* 다음 확인에서 처리 */ } if (now - last > QUIET_MS) joined ? lost() : fail('방에 연결하지 못했습니다. 서로 다른 인터넷에서는 막히는 경우가 있습니다. 한쪽이 휴대폰 핫스팟 같은 다른 인터넷으로 바꿔 다시 해 보세요.'); }, 2000);
   connect();
-  return { look(n) { if (conn?.open) conn.send({ t: 'look', look: n }); }, cmd(c) { if (conn?.open) conn.send({ t: 'cmd', c }); }, close: stop };
+  return { ready(on) { if (conn?.open) conn.send({ t: 'ready', on }); }, look(n) { if (conn?.open) conn.send({ t: 'look', look: n }); }, cmd(c) { if (conn?.open) conn.send({ t: 'cmd', c }); }, close: stop };
 }
 
 // 고정방 들어가기: 먼저 온 사람이 방장이 되고, 나중에 온 사람은 그 방에 들어간다

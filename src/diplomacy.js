@@ -4,9 +4,9 @@ import { RESOURCES } from './mapgen.js';
 import { TECH, ERAS, UNITS } from './data.js';
 import { dress } from './names.js';
 import { distance, within } from './hex.js';
-import { packOf, garrison, soldier } from './squad.js';
+import { beside } from './squad.js';
 import { PREP, expel } from './war.js';
-import { SEC, RATE, held, runs, citiesOf, has, fighter, canEnter, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeProblem, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
+import { SEC, RATE, held, runs, citiesOf, has, fighter, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeProblem, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
 
 export const OFFER_TIME = 60, ALLY_BLOC = 3, REVOLT = { protect: 30, colony: 50 }
 // 조공: 버는 금, 과학, 문화, 신앙의 몇 %와 자원 몇 개를 바칠지 종주국이 직접 정한다. 무거울수록 독립심이 빨리 자란다
@@ -265,10 +265,7 @@ export function pleaProblem(G, p, o) {
 const answered = (G, p, o) => { G.pleas = (G.pleas ?? []).filter(x => !(x.from === o && x.to === p)); }; // p가 o를 도왔으면 부탁은 끝난다
 const n0 = v => Math.round(v).toLocaleString('ko-KR');
 function exposed(G, p, o, l, chance) { if (G.rng.next() >= chance) return; G.S[l].rel[p] = Math.max(-100, G.S[l].rel[p] - 25); G.S[l].cause[p] = G.tick + 180 * SEC; say(G, l, `${G.nations[p].name}에서 ${G.nations[o].name}의 독립 운동을 몰래 도운 것이 드러났습니다`); say(G, p, react(G, null, l, 'no', '우리 땅의 독립 운동을 도운 것을 알고 있습니다')); }
-function campOf(G, o, kind) { // 의용군이 들어갈 칸: 수도에 자리가 있으면 수도, 없으면 둘레의 빈칸
-  const c = G.cities.find(c => c.owner === o && c.capital) ?? G.cities.find(c => c.owner === o), at = t => G.units.filter(u => u.tile === t && u.hp > 0 && !u.in); if (!c) return -1; if (at(c.tile).filter(soldier).length < garrison(G, o)) return c.tile;
-  return within(G.map, c.tile, 3).filter(t => t !== c.tile && canEnter(G, o, kind, t) && !G.cityAt.get(t) && at(t).every(u => u.owner === o && u.kind === kind) && at(t).length < packOf(kind)).sort((a, b) => distance(G.map, a, c.tile) - distance(G.map, b, c.tile))[0] ?? c.tile;
-}
+function campOf(G, o, kind) { const c = G.cities.find(c => c.owner === o && c.capital) ?? G.cities.find(c => c.owner === o); return c ? beside(G, o, kind, c.tile) : -1; } // 의용군이 들어갈 칸: 수도 옆
 export const canRestore = (G, p, c) => c.owner === p && c.home !== p && !G.S[c.home].alive && !G.S[c.home].quit && !(G.bots && !G.bots.has(c.home)) && G.S[p].lord < 0 && has(G, p, GATE.colony) && citiesOf(G, p).length > 1;
 
 export function diplomacyCommand(G, p, cmd, other) {
@@ -278,7 +275,7 @@ export function diplomacyCommand(G, p, cmd, other) {
   if (cmd.t === 'agitate') { const why = agitateProblem(G, p); if (why) return why; const l = s.lord; s.gold -= agitateCost(G, p); (s.act ??= {}).agitate = G.tick + ACT_WAIT * SEC; s.unrest = Math.min(100, s.unrest + 10); G.S[l].rel[p] = Math.max(-100, G.S[l].rel[p] - 6); say(G, l, `${G.nations[p].name}에서 독립 운동이 벌어졌습니다`); say(G, p, `독립 운동을 벌였습니다. 독립심 ${Math.floor(s.unrest)}`); return ''; }
   if (cmd.t === 'restore') {
     const c = G.cities.find(x => x.id === cmd.city); if (!c || !canRestore(G, p, c)) return '멸망한 AI 국가의 도시에만 할 수 있습니다'; const h = c.home, H = G.S[h]; H.alive = true; H.met.add(p); s.met.add(h); H.gold = 80 + s.era * 60; H.research = null; H.lord = -1;
-    transferCity(G, c, h); c.hp = cityMax(c); const kind = Object.keys(UNITS).filter(k => UNITS[k].str && !UNITS[k].dom && !UNITS[k].res && k !== 'scout' && !UNITS[k].siege && has(G, h, UNITS[k].tech)).sort((a, b) => UNITS[b].str - UNITS[a].str)[0]; for (let i = 0; i < 2; i++) addUnit(G, kind, h, c.tile); indexUnits(G); bind(G, p, h, 'colony'); updateFog(G, h); return '';
+    transferCity(G, c, h); c.hp = cityMax(c); const kind = Object.keys(UNITS).filter(k => UNITS[k].str && !UNITS[k].dom && !UNITS[k].res && k !== 'scout' && !UNITS[k].siege && has(G, h, UNITS[k].tech)).sort((a, b) => UNITS[b].str - UNITS[a].str)[0]; for (let i = 0; i < 2; i++) { addUnit(G, kind, h, beside(G, h, kind, c.tile)); indexUnits(G); } bind(G, p, h, 'colony'); updateFog(G, h); return '';
   }
   if (!other(o)) return '만난 적 있는 국가에만 할 수 있습니다';
   switch (cmd.t) {

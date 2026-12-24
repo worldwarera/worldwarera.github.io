@@ -3,7 +3,7 @@ import { neighbors, within, distance } from './hex.js';
 import { isWater } from './mapgen.js';
 import { UNITS, health } from './data.js';
 import { SEC, atWar, canEnter, foreignCity, citiesOf, cityStr, defense, indexUnits, remod, say } from './sim.js';
-import { soldier, packOf, garrison } from './squad.js';
+import { soldier, packOf } from './squad.js';
 
 export const PREP = 60; // 선전 포고 뒤 싸울 수 없는 준비 시간(초)
 export const isRebel = (G, p) => G.nations[p]?.rebel !== undefined; // 반란군이면 rebel에 원래 국가의 번호가 있다
@@ -48,7 +48,7 @@ export const flankBonus = (G, p, t) => narrow(G, t) ? 0 : FLANK * Math.min(2, Ma
 export const fallAt = (G, u) => { const c = u.corps && !u.hand && G.S[u.owner].corps.find(c => c.id === u.corps); return c ? c.fall : FALL; };
 function backTile(G, p, kind, n, tile, foes) { // 적에게서 멀어지는 옆 칸. 없으면 -1
   const near = t => Math.min(9, ...foes.map(f => distance(G.map, f, t))), home = citiesOf(G, p).map(c => c.tile), far = t => Math.min(60, ...home.map(h => distance(G.map, h, t)));
-  return neighbors(G.map, tile).filter(t => { if (!canEnter(G, p, kind, t) || foreignCity(G, p, t) || !mayPass(G, p, G.owner[t]) || near(t) < 2) return false; const l = (G.at.get(t) ?? []).filter(line), c = G.cityAt.get(t); if (l.some(u => u.owner !== p)) return false; return c ? l.length + n <= garrison(G, p) : l.every(u => u.kind === kind) && l.length + n <= packOf(kind); })
+  return neighbors(G.map, tile).filter(t => { if (!canEnter(G, p, kind, t) || foreignCity(G, p, t) || !mayPass(G, p, G.owner[t]) || near(t) < 2) return false; const l = (G.at.get(t) ?? []).filter(line); return !G.cityAt.get(t) && l.every(u => u.owner === p && u.kind === kind) && l.length + n <= packOf(kind); })
     .sort((a, b) => near(b) - near(a) || (G.owner[b] === p) - (G.owner[a] === p) || far(a) - far(b))[0] ?? -1;
 }
 export function retreats(G) { // 0.25초에 한 번: 싸우는 칸마다 남은 체력을 재고, 기준보다 낮으면 물러난다

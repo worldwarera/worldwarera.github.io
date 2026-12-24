@@ -3,8 +3,8 @@ import { makeRng, hashSeed } from './rng.js';
 import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T, seasOf } from './mapgen.js';
 import { makeNations, makeCityName, dress } from './names.js';
 import { neighbors, within, distance } from './hex.js';
-import { packOf, send, gate, squadTick, settle, split } from './squad.js';
-import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
+import { beside, send, gate, squadTick, settle, split } from './squad.js';
+import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, FORT, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
 import { diplomacyCommand, diplomacyTick, passCommand, declare, taxOf, burden, subjectsOf, setFree } from './diplomacy.js';
 import { clash, prepLeft, closed, mayPass, evict, retreats, battles, flankBonus, sway, tierOf, supportTick, speech, isRebel, guarded as fenced } from './war.js';
 import { corpsCommand, corpsTick, engage } from './corps.js';
@@ -143,7 +143,11 @@ export const techCost = (G, p, id) => Math.round(TECH_COST[TECH[id].era] * (1 + 
 export const eraProgress = (G, p) => TECHS.filter(t => t.era === G.S[p].era && G.S[p].techs.has(t.id)).length;
 export const polProblem = (G, p, def) => has(G, p, def.tech) ? '' : `${ERAS[def.era]} 시대의 ${TECH[def.tech].name} 기술이 필요합니다`;
 export const FREE_UNITS = 12; // 유지비가 들지 않는 유닛 수. 싼 유닛부터 뺀다
-export const upkeep = (G, p, home = capOf(G, p)?.tile ?? -1) => G.units.filter(u => u.owner === p && UNITS[u.kind].str && !(home >= 0 && u.tile === home && !u.in)).map(u => keep(u.kind)).sort((a, b) => a - b).slice(FREE_UNITS).reduce((a, b) => a + b, 0) * fx(G, p, 'upkeep');
+export const guardFree = (G, p) => 4 + G.S[p].era; // 수도 옆 칸에 있는 동안 유지비가 없는 유닛 수
+export function upkeep(G, p, home = capOf(G, p)?.tile ?? -1) { // 수도를 지키는 비싼 유닛부터 정한 수만큼, 그리고 나머지 가운데 싼 것부터 FREE_UNITS기까지 무료
+  const mine = G.units.filter(u => u.owner === p && UNITS[u.kind].str).sort((a, b) => keep(b.kind) - keep(a.kind)), free = new Set(home < 0 ? [] : mine.filter(u => !u.in && distance(G.map, u.tile, home) <= 1).slice(0, guardFree(G, p)));
+  return mine.filter(u => !free.has(u)).map(u => keep(u.kind)).reverse().slice(FREE_UNITS).reduce((a, b) => a + b, 0) * fx(G, p, 'upkeep');
+}
 export const power = (G, p) => G.units.reduce((s, u) => u.owner === p ? s + might(u.kind) * health(u) : s, 0) * fx(G, p, 'atk');
 export const score = (G, p) => { const s = G.S[p], cs = citiesOf(G, p); return Math.round(cs.length * 6 + cs.reduce((a, c) => a + c.pop, 0) * 2 + s.techs.size * 5 + s.era * 12 + s.cul / 60); };
 export const say = (G, p, text) => { if (G.events[p].length < 30) G.events[p].push(text); };
@@ -189,9 +193,11 @@ export const routeProblem = (G, a, b) => bordering(G, a, b) || docked(G, a, b) |
 export const routeIncome = (G, a, b) => (2 + Math.min(G.S[a].era, G.S[b].era) * 1.6) * RATE * G.speed * 60; // 교역로 하나가 1분에 버는 금. 과학은 그 절반
 export const popOf = (G, p) => G.guest && G.S[p].popn !== undefined ? G.S[p].popn : G.cities.reduce((a, c) => a + (c.owner === p ? c.pop : 0), 0); // 참가자는 못 본 도시를 모르므로 방장이 준 값을 쓴다
 export const tradeSlots = (G, p) => 1 + Math.ceil(G.S[p].era / 2); // 시대가 오르면 교역 상대를 늘릴 수 있다
-export const cityMax = c => 260 + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0) * 4, 0);
-const TOWN = [5, 9, 21, 38, 52, 66, 82, 125]; // 시대마다 그 시대 보병과 비슷한 도시의 힘
-export const cityStr = (G, c) => (TOWN[G.S[c.owner].era] + c.pop * 0.5 + (c.capital ? 4 : 0) + c.b.reduce((s, b) => s + (BUILDINGS[b].wall ?? 0), 0)) * fx(G, c.owner, 'wall');
+export const wallOf = c => c.b.reduce((n, b) => Math.max(n, BUILDINGS[b].wall ?? 0), 0); // 0 없음, 1 성벽, 2 요새
+export const cityFire = c => FORT[wallOf(c)];
+export const cityMax = c => FORT[wallOf(c)].hp;
+const TOWN = [5, 9, 21, 38, 52, 66, 92, 160]; // 시대마다 그 시대 보병과 비슷한 도시의 힘
+export const cityStr = (G, c) => (TOWN[G.S[c.owner].era] + c.pop * 0.5 + (c.capital ? 4 : 0)) * FORT[wallOf(c)].str * fx(G, c.owner, 'wall');
 // ---------- 도시 자동 생산 ----------
 export const latest = (G, p, kind) => { for (let up = UNITS[kind].up; up && has(G, p, UNITS[up].tech) && hasResource(G, p, UNITS[up].res); up = UNITS[kind].up) kind = up; return kind; }; // 더 좋은 유닛이 나오면 그것으로 바꿔 만든다
 export const broke = (G, p) => G.S[p].gold < 15 && G.S[p].inc.gold < 0; // 금이 바닥나면 유닛 자동 생산을 쉰다
@@ -199,14 +205,10 @@ export const byHand = id => id === 'settler' || id === 'scout'; // 도시에서 
 export function slips(G, c) { // 도시가 만든 배가 나타날 수 있는 바다. 닿는 바다가 여럿이면 가장 넓은 곳
   const l = (coastal(G, c) ? neighbors(G.map, c.tile) : seaOf(G, c).sort((a, b) => distance(G.map, a, c.tile) - distance(G.map, b, c.tile))).filter(n => G.map.terrain[n] === T.COAST), size = seasOf(G), top = Math.max(0, ...l.map(t => size[t])); return l.filter(t => size[t] === top);
 }
-function campNear(G, p, kind, tile) { // 식민지 도시 곁에서 우리 유닛이 설 빈칸
-  const l = t => G.at.get(t) ?? []; return within(G.map, tile, 3).filter(t => t !== tile && canEnter(G, p, kind, t) && !G.cityAt.get(t) && l(t).every(u => u.owner === p && u.kind === kind) && l(t).length < packOf(kind)).sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile))[0] ?? tile;
-}
 function finish(G, c, key) {
   const { t, id, def, by } = itemOf(key), p = by >= 0 && G.S[by].alive && runs(G, by, c) ? by : c.owner, guest = p !== c.owner;
   if (t === 'u') {
-    const want = UNITS[id].dom === 'sea'; let spot = !want ? c.tile : slips(G, c).filter(n => !hostileAt(G, p, n)).sort((a, b) => (G.at.get(a)?.length ?? 0) - (G.at.get(b)?.length ?? 0))[0] ?? c.tile;
-    if (guest && !want) spot = campNear(G, p, id, c.tile);
+    const want = UNITS[id].dom === 'sea'; const spot = !want ? beside(G, p, id, c.tile) : slips(G, c).filter(n => !hostileAt(G, p, n)).sort((a, b) => (G.at.get(a)?.length ?? 0) - (G.at.get(b)?.length ?? 0))[0] ?? c.tile;
     if (id === 'settler') { c.pop = Math.max(1, c.pop - 1); } const u = addUnit(G, id, p, spot), at = !byHand(id) && G.S[p].corps.length ? -1 : c.rally >= 0 && !guest ? c.rally : fighter(id) ? G.S[p].rally : -1; if (at >= 0 && at !== spot) order(G, u, at); // 도시의 집결지, 없으면 나라 전체의 집결지로 간다
   } else if (t === 'b') { c.b.push(id); recalc(G, c); G.cityRev++; }
   else { G.S[p].project++; sayAll(G, `${G.nations[p].name}: ${def.name} 성공`); if (G.S[p].project >= Object.keys(PROJECTS).length) win(G, p, 'science'); }
@@ -388,8 +390,8 @@ function lost(G, u) { if (UNITS[u.kind].str) sway(G, u.owner, -Math.min(0.5, 5 /
 function strike(G, u, foe) {
   const d = UNITS[u.kind], city = foe.pop !== undefined, str = d.str * fx(G, u.owner, 'atk') * fx(G, u.owner, 'raid') * (0.55 + 0.45 * health(u)) * (city ? 1 : 1 + flankBonus(G, u.owner, foe.tile)), wound = o => { o.hit = G.tick; return DRAG.unit * (o.corner > G.tick ? 1.5 : 1); }; u.last = u.hit = G.tick; foe.last = G.tick; u.cd = Math.round(d.rate * SEC) - 1;
   G.fx.push([G.tick, u.tile, foe.tile, shotOf(d), u.id]);
-  if (city) { // 도시: 먼저 방어를 무너뜨린다. 무너진 도시에는 근접 유닛이 들어가 주둔군과 싸운다
-    foe.hp -= hurt(G, str * (d.siege ?? (d.range ? 0.6 : 0.8)), cityStr(G, foe)) * d.hit * DRAG.city * (foe.ring ? 1.25 : 1) * (foe.riot && isRebel(G, u.owner) ? 2.5 : 1); if (foe.hp > 0) return; foe.hp = 1; if (!foe.broke) { foe.broke = true; say(G, foe.owner, `${foe.name}의 방어가 무너졌습니다`); say(G, u.owner, `${foe.name}의 방어를 무너뜨렸습니다. 근접 유닛이 들어가면 점령합니다`); }
+  if (city) { // 도시: 먼저 방어를 무너뜨린다. 무너진 도시는 옆 칸의 근접 유닛이 바로 차지한다
+    foe.hp -= hurt(G, str * (d.siege ?? (d.range ? 0.6 : 0.8)), cityStr(G, foe)) * d.hit * DRAG.city * (foe.ring ? 1.25 : 1) * (foe.riot && isRebel(G, u.owner) ? 2.5 : 1); if (foe.hp > 0) return; foe.hp = 1; if (!foe.broke) { foe.broke = true; say(G, foe.owner, `${foe.name}의 방어가 무너졌습니다`); say(G, u.owner, `${foe.name}의 방어를 무너뜨렸습니다. 근접 유닛이 옆에 닿으면 점령합니다`); }
   } else {
     foe.hp -= hurt(G, str, defense(G, foe)) * d.hit * wound(foe); if (foe.hp <= 0) { fell(G, foe); lost(G, foe); }
     if (d.siege) for (const o of (G.at.get(foe.tile) ?? []).filter(o => o !== foe && clash(G, u.owner, o.owner)).slice(0, 3)) { o.hp -= hurt(G, str * 0.5, defense(G, o)) * d.hit * wound(o); if (o.hp <= 0) { fell(G, o); lost(G, o); } }
@@ -401,7 +403,7 @@ export function transferCity(G, c, p) { for (const o of (G.at.get(c.tile) ?? [])
 function capture(G, u, c) {
   const from = c.owner, p = u.owner; for (const o of (G.at.get(c.tile) ?? []).slice()) if (o.owner !== p) fell(G, o);
   const was = c.was; hand(G, c, p); if (was !== p) c.was = was !== undefined && atWar(G, p, was) ? was : from; c.took = G.tick; c.pop = Math.max(1, Math.ceil(c.pop / 2)); stopWork(c); c.food = 0; c.hp = Math.round(cityMax(c) * 0.35); c.broke = false; c.last = G.tick; sway(G, from, c.capital && c.home === from ? -20 : -8); sway(G, p, was === p ? 10 : 8); c.b = c.b.filter(b => b !== 'walls' && b !== 'bunker'); clearSites(c);
-  u.tile = c.tile; u.path = []; u.progress = 0; u.plan = null; u.g = 0; spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => { updateFog(G, i); }); sayAll(G, `${G.nations[p].name}, ${G.nations[from].name}의 ${c.name} 점령`); c.riot = false; c.anger = 0; c.role = ''; if (isRebel(G, from)) { c.was = undefined; c.joy = -1; } if (c.capital && c.home === from && citiesOf(G, from).length) say(G, from, `수도 ${c.name}을(를) 빼앗겨 금 생산이 30% 줄었습니다`);
+  u.path = []; u.progress = 0; u.plan = null; u.g = 0; spread(G, c); recalc(G, c); indexUnits(G); G.nations.forEach((_, i) => { updateFog(G, i); }); sayAll(G, `${G.nations[p].name}, ${G.nations[from].name}의 ${c.name} 점령`); c.riot = false; c.anger = 0; c.role = ''; if (isRebel(G, from)) { c.was = undefined; c.joy = -1; } if (c.capital && c.home === from && citiesOf(G, from).length) say(G, from, `수도 ${c.name}을(를) 빼앗겨 금 생산이 30% 줄었습니다`);
   if (isRebel(G, p)) { c.was = undefined; const back = rebelTook(G, p, c, from); if (back >= 0) { transferCity(G, c, back); c.was = undefined; c.hp = Math.max(c.hp, cityMax(c) * 0.5); sayAll(G, `${c.name}, 반란으로 ${G.nations[back].name}에 돌아감`); } }
   if (!isRebel(G, from) && !citiesOf(G, from).length) fall(G, from, p);
 }
@@ -434,7 +436,8 @@ function fight(G) {
   }
   for (const c of G.cities) {
     if (c.cd > 0) { c.cd--; continue; } if (!G.S[c.owner].war.size || c.broke) continue;
-    for (const t of within(G.map, c.tile, 2)) { const o = G.at.get(t)?.find(x => x.hp > 0 && clash(G, c.owner, x.owner) && !(c.riot && isRebel(G, x.owner))); if (!o) continue; c.cd = 2.5 * SEC; o.last = o.hit = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)) * (1 + G.S[c.owner].era * 0.05) * 0.45; if (o.hp <= 0) { fell(G, o); lost(G, o); } break; }
+    const F = cityFire(c), foes = within(G.map, c.tile, F.range).flatMap(t => (G.at.get(t) ?? []).filter(x => x.hp > 0 && !x.in && clash(G, c.owner, x.owner) && !(c.riot && isRebel(G, x.owner)))).slice(0, F.n); if (foes.length) c.cd = 2.5 * SEC;
+    for (const o of foes) { o.last = o.hit = c.last = G.tick; G.fx.push([G.tick, c.tile, o.tile, G.S[c.owner].era >= 4 ? 2 : 1]); o.hp -= hurt(G, cityStr(G, c) * 0.8, defense(G, o)) * (1 + G.S[c.owner].era * 0.05) * 0.45 * F.pow; if (o.hp <= 0) { fell(G, o); lost(G, o); } }
   }
 }
 

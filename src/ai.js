@@ -1,5 +1,5 @@
 // AI 국가. 사람과 똑같이 자기 시야만 보고, 똑같은 명령으로만 움직인다. 나라마다 성격이 달라 노리는 승리도 다르다.
-import { LINES, command, foundProblem, canEnter, citiesOf, cityMax, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, routeProblem, capLost, moveProblem, say, SEC } from './sim.js';
+import { LINES, command, foundProblem, canEnter, citiesOf, cityMax, wallOf, atWar, power, buildProblem, itemCost, techProblem, polProblem, upgradeProblem, upgradeCost, upkeep, cityKeep, buildKeep, friendsOf, buyCost, coastal, portOk, hasResource, has, popCap, tradeSlots, routeProblem, capLost, moveProblem, say, SEC } from './sim.js';
 import { TAX_MIN, taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, hostile, pleaProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { maxReligions, guarded, openTo, religionOf, foundReligionProblem, reformProblem, banned, banProblem, heretic, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
@@ -55,13 +55,13 @@ function think(G, p, m) {
   const threat = foes.map(u => ({ u, d: Math.min(...cities.map(c => distance(map, c.tile, u.tile))) })).filter(x => x.d <= 3).sort((a, b) => a.d - b.d).map(x => x.u);
   const claimed = new Set(); let front = null;
   if (war) front = pickFront(G, p, cities, army, m); else { m.front = null; m.go = false; }
-  const guards = m.guards = new Map(); for (const u of army) if (u.guard !== undefined) { if (cities.some(c => c.id === u.guard) && !guards.has(u.guard)) guards.set(u.guard, u); else u.guard = undefined; }
-  for (const c of cities) if (!guards.has(c.id)) { const u = army.filter(x => x.guard === undefined && !UNITS[x.kind].dom && !x.in && lands(G)[x.tile] === lands(G)[c.tile]).sort((a, b) => distance(map, a.tile, c.tile) - distance(map, b.tile, c.tile))[0]; if (u) { u.guard = c.id; guards.set(c.id, u); } }
+  const guards = m.guards = new Map(); for (const u of army) if (u.guard !== undefined) { if (cities.some(c => c.id === u.guard && !(war && wallOf(c))) && !guards.has(u.guard)) guards.set(u.guard, u); else u.guard = undefined; }
+  for (const c of cities) if (!guards.has(c.id) && !(war && wallOf(c))) { /* 전쟁 중에는 성벽 있는 도시가 스스로 지키고 군대는 앞으로 나간다 */ const u = army.filter(x => x.guard === undefined && !UNITS[x.kind].dom && !x.in && lands(G)[x.tile] === lands(G)[c.tile]).sort((a, b) => distance(map, a.tile, c.tile) - distance(map, b.tile, c.tile))[0]; if (u) { u.guard = c.id; guards.set(c.id, u); } }
   const field = army.filter(u => u.guard === undefined && UNITS[u.kind].dom !== 'sea'), id = lands(G), walks = (u, t) => !!UNITS[u.kind].dom || id[u.tile] === id[t]; // 배 없이 걸어갈 수 있는지
   if (every(G, m, 'home', 3)) homeland(G, p, m, cities, do_);
   if (front) { // 모였다가 함께 나아간다
     const rally = cities.map(c => [distance(map, c.tile, front.tile), c.tile]).sort((a, b) => a[0] - b[0])[0][1], near = field.filter(u => distance(map, u.tile, rally) <= 5 || distance(map, u.tile, front.tile) <= 4).length;
-    if (!m.go && near >= Math.max(3, Math.min(9, field.length * 0.6)) && clash(G, p, front.owner)) m.go = true; if (m.go && field.length < 2) m.go = false; m.rally = rally; if (m.driven !== front.id) { m.driven = front.id; m.drv = { at: G.tick }; }
+    if (!m.go && near >= Math.max(3, Math.min(9 + wallOf(front) * 4, field.length * 0.6)) && clash(G, p, front.owner)) m.go = true; if (m.go && field.length < 2) m.go = false; m.rally = rally; if (m.driven !== front.id) { m.driven = front.id; m.drv = { at: G.tick }; }
   }
   const trips = new Map(), go = (u, to) => { u.aim = to; trips.set(to, [...(trips.get(to) ?? []), u.id]); }, idle = u => !u.path.length && !u.plan?.length; // 같은 곳으로 가는 유닛은 한 번에 명령해서 부대로 뭉친다
   const ships = army.filter(u => UNITS[u.kind].dom === 'sea'), busy = front ? sail(G, p, m, front, field, ships, cities, go, idle, do_) : (m.sail = null, new Set()); for (const x of taxi(G, p, m, units, ships, cities, idle, do_)) busy.add(x); for (const x of merchant(G, p, m, ships, busy, idle, do_)) busy.add(x);
@@ -73,9 +73,9 @@ function think(G, p, m) {
     if (UNITS[u.kind].dom === 'sea') { if (paths < 40 && patrol(G, p, u, front, foes, cities, go, idle, do_)) paths++; continue; }
     if (u.kind === 'scout') { if (!u.path.length && paths++ < 6) { const to = frontier(G, p, u); if (to >= 0) do_({ t: 'move', unit: u.id, to }); else if (s.era >= 3) do_({ t: 'disband', unit: u.id }); } continue; }
     const home = u.guard !== undefined && cities.find(c => c.id === u.guard), foe = threat.filter(f => distance(map, f.tile, u.tile) <= (home ? 2 : 8) && walks(u, f.tile)).sort((a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile))[0];
-    if (foe && distance(map, foe.tile, u.tile) > (UNITS[u.kind].range ?? 1) && (!home || G.at.get(home.tile)?.length > 1) && paths++ < 40) { if (u.aim !== foe.tile || idle(u)) go(u, foe.tile); continue; }
+    if (foe && distance(map, foe.tile, u.tile) > (UNITS[u.kind].range ?? 1) && paths++ < 40) { if (u.aim !== foe.tile || idle(u)) go(u, foe.tile); continue; }
     if (foe) continue;
-    if (home) { if (u.tile !== home.tile && idle(u) && paths++ < 40) go(u, home.tile); continue; }
+    if (home) { if (distance(map, u.tile, home.tile) > 2 && idle(u) && paths++ < 40) go(u, home.tile); continue; }
     if (front) {
       if (UNITS[u.kind].dom !== 'air' && walks(u, front.tile)) { strikers.push(u); continue; }
       const to = health(u) >= 0.35 && m.go && walks(u, front.tile) || distance(map, u.tile, front.tile) <= 1 ? front.tile : m.rally; if (!walks(u, to)) continue; const d = distance(map, u.tile, to), stop = m.go && to === front.tile ? UNITS[u.kind].range ?? 1 : 5; // 도시에 다 들어가지 못하면 둘레에 선다
@@ -173,7 +173,7 @@ function produce(G, p, m, units, army, cities, do_) {
   const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.gold > 2000 && s.inc.gold > 0 ? 0.6 : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.7 : 0) + (st.aim === 'conquest' ? 0.6 : 0) + ((m.arm ?? 0) > G.tick ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
     if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null; // 유닛 줄
-    if ((have < cities.length || !m.guards?.has(c.id) && !G.at.get(c.tile)?.some(u => u.owner === p && UNITS[u.kind].str && u.kind !== 'scout')) && can('u:warrior')) pick = bestUnit(G, c, st);
+    if ((have < cities.length || !wallOf(c) && !m.guards?.has(c.id) && !within(G.map, c.tile, 2).some(t => G.at.get(t)?.some(u => u.owner === p && UNITS[u.kind].str && u.kind !== 'scout'))) && can('u:warrior')) pick = bestUnit(G, c, st);
     else if (can('u:scout') && count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
     else if (!war && can('u:settler') && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= allSites(G, p, m, cities, units)).length > count('settler')) pick = 'u:settler';
     if (!pick) { const opts = [];
@@ -187,7 +187,7 @@ function produce(G, p, m, units, army, cities, do_) {
     if (!ripe(G, m, 'b' + c.id, !c.bq.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null;
     for (const k in PROJECTS) if (can('p:' + k) && c === cities.slice().sort((a, b) => b.y.prod - a.y.prod)[0]) pick = 'p:' + k;
     if (!pick) {
-      const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 5 : 0.8) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0) - (buildKeep(c.b.length + 1) - buildKeep(c.b.length)) * (s.inc.gold < 0 ? 4 : st.gold * 0.6)) * big / b.cost + (b.sea && !cities.some(x => portOk(G, x) || x.bq.includes('b:' + k)) ? 0.07 : 0)]; }); // 배를 만들 도시가 하나는 있어야 한다
+      const opts = Object.keys(BUILDINGS).filter(k => can('b:' + k)).map(k => { const b = BUILDINGS[k], big = 0.6 + c.pop * 0.09; return ['b:' + k, ((b.food ?? 0) * st.food * 1.3 + ((b.prod ?? 0) + (b.prodP ?? 0) / 100 * c.y.prod) * st.prod * 1.4 + ((b.gold ?? 0) + (b.goldP ?? 0) / 100 * c.y.gold) * st.gold + ((b.sci ?? 0) + (b.sciP ?? 0) / 100 * c.y.sci) * st.sci * 1.4 + ((b.cul ?? 0) + (b.culP ?? 0) / 100 * c.y.cul) * st.cul * 0.8 + (b.faith ?? 0) * st.faith * (s.r >= 0 || religionOf(G, p) >= 0 ? 1 : 1.4) + (b.cap && c.pop >= popCap(c) - 1 ? 9 : 0) + (b.wall ? (war ? 8 : 1.6) : 0) + (b.sea ? c.territory.filter(t => isWater(G.map, t)).length * 0.7 : 0) - (buildKeep(c.b.length + 1) - buildKeep(c.b.length)) * (s.inc.gold < 0 ? 4 : st.gold * 0.6)) * big / b.cost + (b.sea && !cities.some(x => portOk(G, x) || x.bq.includes('b:' + k)) ? 0.07 : 0)]; }); // 배를 만들 도시가 하나는 있어야 한다
       opts.sort((a, b) => b[1] - a[1]); if (opts.length && opts[0][1] > 0.002) pick = opts[0][0];
     }
     if (pick) do_({ t: 'build', city: c.id, item: pick });

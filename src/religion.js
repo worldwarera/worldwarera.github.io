@@ -2,6 +2,7 @@
 import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD, UNITS } from './data.js';
 import { distance } from './hex.js';
 import { sway } from './war.js';
+import { beside } from './squad.js';
 import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits, fell, shotOf } from './sim.js';
 
 export const PRE = ['', '', '', '영원한 ', '고요한 ', '붉은 ', '푸른 ', '하얀 ', '검은 ', '잊힌 ', '깨어난 ', '거룩한 ', '떠도는 ', '숨은 ', '타오르는 ', '흐르는 ', '첫 번째 ', '마지막 ', '일곱 ', '위대한 '], STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리', '달빛', '햇살', '바다', '이슬', '숲', '안개', '눈꽃', '화산', '용암', '수정', '호박', '진주', '은빛', '황금', '청동', '무지개', '유성', '혜성', '북극성', '그믐', '보름달', '일식', '황혼', '한낮', '첫눈', '봄비', '소나기', '폭풍', '회오리', '파도', '산호', '갈대', '연꽃', '매화', '붉은꽃', '가시나무', '씨앗', '뿌리', '이삭', '포도', '사슴', '늑대', '흰까마귀', '고래', '나비', '불사조', '용', '거북', '왕관', '방패', '저울', '열쇠', '나침반', '돛', '종소리', '피리', '물레', '화로', '재', '연기', '꿈', '침묵', '기억', '약속', '숨결', '그림자', '눈물', '웃음', '이름', '문턱', '계단', '다리', '우물', '돌탑', '사막', '빙하', '동굴', '봉우리', '샛별'], FORM = ['교', '신앙', '교단', '의 길', '회', '성회', '의 서약', '의 빛', '의 집', '의 문', '의 목소리', '의 노래', '의 맹세', '의 제단', '형제단', '수도회', '숭배', '의 가르침'];
@@ -51,7 +52,7 @@ export function religionCommand(G, p, cmd) {
   if (cmd.t === 'creed') { const r = Number.isInteger(cmd.r) && G.religions[cmd.r] ? cmd.r : cmd.r === -1 ? -1 : null; if (r === null) return '종교를 고르세요'; const why = creedProblem(G, p, r); if (why) return why; s.creed = r; s.creedAt = G.tick; tally(G); return ''; }
   if (cmd.t === 'ban') { const why = banProblem(G, p); if (why) return why; s.ban = !!cmd.on; s.banAt = G.tick; if (!s.ban) for (const u of G.units) if (u.owner === p) u.hunt = 0; G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: 포교금지령을 ${s.ban ? '내렸습니다' : '거두었습니다'}`); }); return ''; }
   if (cmd.t === 'reform') { if (!belief) return '교리를 고르세요'; const why = reformProblem(G, p); if (why) return why; const r = G.religions[religionOf(G, p)]; if (r.b.includes(belief)) return '이미 고른 교리입니다'; s.faith -= reformCost; r.b.push(belief); G.nations.forEach((_, i) => remod(G, i)); sayAll(G, `${r.name}: 새 교리 ${BELIEFS[belief].name}`); return ''; }
-  if (cmd.t === 'missionary') { const c = G.cities.find(x => x.id === cmd.city), why = missionaryProblem(G, p, c); if (why) return why; s.faith -= missionaryCost(G, p); const u = addUnit(G, 'missionary', p, c.tile); u.n = 3; u.r = c.r; indexUnits(G); return ''; }
+  if (cmd.t === 'missionary') { const c = G.cities.find(x => x.id === cmd.city), why = missionaryProblem(G, p, c); if (why) return why; s.faith -= missionaryCost(G, p); const u = addUnit(G, 'missionary', p, beside(G, p, 'missionary', c.tile)); u.n = 3; u.r = c.r; indexUnits(G); return ''; }
   if (cmd.t === 'feast') { const gold = cmd.gold === true, why = feastProblem(G, p, gold); if (why) return why; if (gold) s.gold -= feastGold(G, p); else s.faith -= feastCost(G, p); s.feast = FEAST; sway(G, p, 8); remod(G, p); return ''; }
   return '잘못된 명령입니다';
 }
