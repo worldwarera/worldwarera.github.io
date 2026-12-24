@@ -12,10 +12,10 @@ export const clash = (G, a, b) => atWar(G, a, b) && G.tick >= (G.S[a].prep[b] ??
 export const foesOf = (G, p) => [...G.S[p].war].filter(o => !isRebel(G, o)); // 반란군을 뺀 전쟁 상대
 
 // ---------- 닫힌 국경 ----------
-// 싸우는 육군과 항공기는 남의 땅에 들어가지 못한다. 동맹, 종주국과 속한 국가, 통행을 허락한 국가, 전투 중인 적의 땅은 지날 수 있다
+// 싸우는 육군과 항공기는 남의 땅에 들어가지 못한다. 동맹, 우리에게 속한 국가, 통행을 허락한 국가, 전투 중인 적의 땅은 지날 수 있다. 속한 국가는 종주국의 땅에 마음대로 들어가지 못한다
 export function mayPass(G, p, o) {
   if (o < 0 || o === p || isRebel(G, o) || isRebel(G, p)) return true; const s = G.S[p], t = G.S[o]; if (!t.alive || clash(G, p, o)) return true; if (atWar(G, p, o)) return false;
-  return s.ally.has(o) || s.lord === o || t.lord === p || s.lord >= 0 && s.lord === t.lord || t.pass.has(p);
+  return s.ally.has(o) || t.lord === p || t.pass.has(p);
 }
 export const guarded = kind => UNITS[kind].str > 0 && kind !== 'scout' && UNITS[kind].dom !== 'sea'; // 국경을 넘지 못하는 유닛
 export const closed = (G, u, t) => guarded(u.kind) && !mayPass(G, u.owner, G.owner[t]);
@@ -23,8 +23,8 @@ export function outside(G, p, kind, from, shut) { // shut의 땅을 벗어나 �
   for (let r = 1; r <= 14; r++) { const l = within(G.map, from, r).filter(t => distance(G.map, t, from) === r && G.owner[t] !== shut && mayPass(G, p, G.owner[t]) && (UNITS[kind].dom === 'air' ? !isWater(G.map, t) : true) && canEnter(G, p, kind, t) && !foreignCity(G, p, t) && (G.at.get(t) ?? []).every(u => u.owner === p && u.kind === kind) && (G.at.get(t)?.length ?? 0) < packOf(kind)); if (l.length) return l.sort((a, b) => (G.owner[b] === p) - (G.owner[a] === p))[0]; }
   return G.cities.filter(c => c.owner === p).map(c => [distance(G.map, c.tile, from), c.tile]).sort((a, b) => a[0] - b[0])[0]?.[1] ?? -1;
 }
-export function landReach(G, p, foe = -1) { // p의 도시에서 걸어서 닿는 칸들. 닫힌 국경은 막힌 것으로, foe의 땅은 열린 것으로 본다
-  const open = G.nations.map((_, o) => o === foe || mayPass(G, p, o) || atWar(G, p, o)), seen = new Set(citiesOf(G, p).map(c => c.tile)), q = [...seen]; for (let i = 0; i < q.length; i++) for (const t of neighbors(G.map, q[i])) if (!seen.has(t) && !isWater(G.map, t) && G.map.relief[t] !== 2 && (G.owner[t] < 0 || open[G.owner[t]])) { seen.add(t); if (!foreignCity(G, p, t)) q.push(t); } return seen;
+export function landReach(G, p, foe = -1, via = -1) { // p의 도시에서 걸어서 닿는 칸들. 닫힌 국경은 막힌 것으로, foe와 via의 땅은 열린 것으로 본다
+  const open = G.nations.map((_, o) => o === foe || o === via || mayPass(G, p, o) || atWar(G, p, o)), seen = new Set(citiesOf(G, p).map(c => c.tile)), q = [...seen]; for (let i = 0; i < q.length; i++) for (const t of neighbors(G.map, q[i])) if (!seen.has(t) && !isWater(G.map, t) && G.map.relief[t] !== 2 && (G.owner[t] < 0 || open[G.owner[t]])) { seen.add(t); if (!foreignCity(G, p, t)) q.push(t); } return seen;
 }
 export function expel(G, p, o) { // p의 군대를 o의 땅 밖으로 내보낸다
   indexUnits(G); let n = 0; for (const u of G.units) if (u.owner === p && !u.in && guarded(u.kind) && G.owner[u.tile] === o) { const t = outside(G, p, u.kind, u.tile, o); if (t < 0) continue; const l = G.at.get(u.tile), i = l?.indexOf(u) ?? -1; if (i >= 0) l.splice(i, 1); u.tile = t; G.at.set(t, [...(G.at.get(t) ?? []), u]); Object.assign(u, { path: [], progress: 0, plan: null, g: 0, board: 0 }); n++; }

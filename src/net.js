@@ -4,7 +4,7 @@ import { Peer } from 'peerjs';
 import { command, cleanOpts, createGame } from './sim.js';
 import { snapshotFor } from './sync.js';
 
-export const VERSION = '0.20.3', MAX_HUMANS = 8;
+export const VERSION = '0.21.0', MAX_HUMANS = 8;
 const PREFIX = 'worldwarera-', DEAD_MS = 30000, QUIET_MS = 20000; // 이만큼 소식이 없으면 끊긴 것으로 본다. 방장은 참가자보다 더 오래 기다린다
 const SIGNAL = ['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']; // 연결 서버만 끊긴 경우. 이미 이어진 친구와는 계속 통한다
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];

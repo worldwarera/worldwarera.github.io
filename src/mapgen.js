@@ -198,6 +198,9 @@ function placeStarts(map, rng, players) {
   return true;
 }
 
+export function seasOf(G) { // 바닷가 칸마다 이어진 바다의 크기. 갇힌 작은 물에 배를 띄우지 않으려고 쓴다
+  if (G.seas) return G.seas; const size = new Int32Array(G.map.terrain.length), seen = new Uint8Array(size.length); for (let i = 0; i < size.length; i++) { if (seen[i] || G.map.terrain[i] !== T.COAST) continue; const q = [i]; seen[i] = 1; for (let k = 0; k < q.length; k++) for (const t of neighbors(G.map, q[k])) if (!seen[t] && G.map.terrain[t] === T.COAST) { seen[t] = 1; q.push(t); } for (const t of q) size[t] = q.length; } return G.seas = size;
+}
 export function landsOf(G) { // 칸마다 어느 땅덩어리에 속하는지
   if (G.lands) return G.lands; const id = new Int32Array(G.map.terrain.length).fill(-1); let n = 0;
   for (let i = 0; i < id.length; i++) { if (id[i] >= 0 || isWater(G.map, i)) continue; const q = [i]; id[i] = n; for (let k = 0; k < q.length; k++) for (const t of neighbors(G.map, q[k])) if (id[t] < 0 && !isWater(G.map, t)) { id[t] = n; q.push(t); } n++; } return G.lands = id;

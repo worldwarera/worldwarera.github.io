@@ -8,7 +8,7 @@ import { neighbors, within, distance } from './hex.js';
 import { packOf } from './squad.js';
 import { techPlan } from './plan.js';
 import { drive } from './corps.js';
-import { clash, foesOf, isRebel, landReach, speechProblem, speechCost } from './war.js';
+import { clash, foesOf, isRebel, landReach, mayPass, speechProblem, speechCost } from './war.js';
 import { EVENTS, ROLES, moodOf, sootheProblem, sootheCost } from './home.js';
 import { feastGold } from './religion.js';
 import { edges, strong, lead, danger, rivalOf, commonFoe } from './rival.js';
@@ -231,6 +231,9 @@ function diplomacy(G, p, m, do_) {
     if (him > mine * 2.6 && has(G, p, 'kingship') && s.lord < 0 && G.S[o].lord < 0 && t > 170) { ask(o, { pact: ['peace', 'submit'] }, 60); break; }
     if (mine > him * 2.4 && has(G, p, 'kingship') && G.S[o].lord < 0 && s.lord < 0 && t > 240) { const won = occupied(G, p, o).some(c => c.owner === p); ask(o, { pact: ['peace', has(G, p, 'navigation') && mine > him * 4.5 ? 'colony' : 'protect', ...(won && st.aggr >= 1 ? ['cede'] : [])] }, 60); break; }
     if (mine < him * 0.75 || t > 420 || s.sup < 25 && t > 200 || m.rival >= 0 && m.rival !== o && t > 260) { const won = occupied(G, p, o).filter(c => c.owner === p).length; ask(o, { pact: won && mine > him ? ['peace', 'cede'] : ['peace'], give: { gold: mine < him * 0.6 ? Math.floor(wealth * 0.4) : 0 } }, 60); break; }
+  }
+  if (has(G, p, 'writing') && s.war.size && every(G, m, 'way', 40)) { // 적에게 가는 길이 남의 국경에 막혔으면 그 나라에 통행을 부탁한다
+    const goals = G.cities.filter(c => foesOf(G, p).includes(c.owner) && G.known[p].has(c.id)), open = goals.length && landReach(G, p), via = !goals.length || goals.some(c => open.has(c.tile)) ? undefined : free.find(o => !atWar(G, p, o) && !mayPass(G, p, o) && s.rel[o] > -15 && (r => goals.some(c => r.has(c.tile)))(landReach(G, p, -1, o))); if (via !== undefined && ask(via, { want: { pass: true }, aterm: 600 }, 120)) return;
   }
   const terms = o => s.rel[o] > 45 && G.rng.next() < 0.3 ? { term: -1, per: 60 } : s.rel[o] > 25 ? { term: 600, per: 60 } : s.rel[o] > 0 ? { term: 300, per: 60 } : { term: 120, per: 30 }; // 믿는 사이일수록 길게 맺는다
   const calm = free.filter(o => !s.war.has(o) && o !== m.rival); if (calm.length) { // 견제하는 상대와는 거래하지 않는다
