@@ -599,3 +599,12 @@ test('이른 시대 유닛은 유지비가 싸고, 빚을 진 AI는 군대를 �
 test('수도에서 멀다는 까닭으로는 민심이 나빠지지 않는다', () => {
   const G = world('distance'), a = G.cities[0], b = G.cities.map(c => c).sort((x, y) => distance(G.map, y.tile, a.tile) - distance(G.map, x.tile, a.tile))[0]; transferCity(G, b, 0); assert.ok(distance(G.map, a.tile, b.tile) > 12); assert.ok(!moodWhy(G, b).some(([t]) => /거리|멀/.test(t)));
 });
+test('반란군은 전쟁 상대라 군단으로 공격할 수 있고, 반란군과 빼앗긴 도시를 모두 정리하고 멈춘다', () => {
+  for (const taken of [false, true]) {
+    const G = createGame({ seed: 'r1', size: 'small', type: 'pangaea', speed: 'normal', players: 8 }), { map } = G, A = G.cities[0]; G.noEvents = true; grant(G, 0, 2);
+    const at = Array.from(map.terrain, (_, t) => t).find(t => distance(map, t, A.tile) === 6 && !isWater(map, t) && isPassable(map, t) && G.owner[t] < 0 && findPath(G, 0, 'scout', A.tile, t).length && G.cities.every(c => distance(map, c.tile, t) > 4)); command(G, 0, { t: 'found', unit: addUnit(G, 'settler', 0, at).id }); const c = G.cities.at(-1); Object.assign(c, { pop: 9, role: 'work', joy: -6, lift: -5 });
+    G.units = []; command(G, 0, { t: 'corps', do: 'new' }); const k = G.S[0].corps[0], C = o => command(G, 0, { t: 'corps', do: 'order', id: k.id, ...o }); for (let i = 0; i < 8; i++) addUnit(G, i % 3 ? 'swordsman' : 'archer', 0, A.tile).corps = k.id; indexUnits(G); run(G, 1); assert.match(C({ order: 'quell' }), /반란군이 없습니다/);
+    c.anger = 1e4; Object.assign(c, { joy: -6, lift: -5 }); run(G, 2); assert.ok(rebelsOf(G, 0) >= 0); for (let i = 0; i < 200 && taken && c.owner === 0; i++) run(G, 1); assert.match(corpsHtml(G, 0, { id: k.id, mode: 'attack' }, []), /전투 중.*"order":"quell"/s);
+    assert.equal(C(taken ? { order: 'quell' } : { order: 'attack', target: c.id }), ''); assert.equal(k.order, 'quell'); assert.match(legionsHtml(G, 0, 0), /공격/); for (let i = 0; i < 180 && rebelsOf(G, 0) >= 0; i++) run(G, 1); assert.ok(rebelsOf(G, 0) < 0); assert.equal(c.owner, 0); run(G, 2); assert.equal(k.order, 'stay');
+  }
+});
