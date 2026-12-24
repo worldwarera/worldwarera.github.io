@@ -3,13 +3,19 @@
 import { distance, within } from './hex.js';
 import { isWater, landsOf } from './mapgen.js';
 import { UNITS } from './data.js';
-import { SEC, order, findPath, canEnter, hostileAt, foreignCity } from './sim.js';
+import { SEC, order, findPath, canEnter, hostileAt, foreignCity, locked } from './sim.js';
 
 export const soldier = u => UNITS[u.kind].str > 0 && u.kind !== 'scout'; // 정찰병, 개척자, 선교사는 어느 칸에나 함께 설 수 있다
 export const packOf = kind => UNITS[kind].pack ?? 10;
 export function beside(G, p, kind, tile) { // 도시에는 아무도 머물지 않는다. 새 유닛이나 도시에 온 유닛이 설 바깥 칸. 자리가 없으면 도시 칸
   const id = landsOf(G), man = UNITS[kind].str > 0 && kind !== 'scout', l = t => (G.at.get(t) ?? []).filter(soldier); return within(G.map, tile, 3).filter(t => t !== tile && canEnter(G, p, kind, t) && (UNITS[kind].dom || id[t] === id[tile]) && !G.cityAt.get(t) && !hostileAt(G, p, t) && (!man || l(t).every(u => u.owner === p && u.kind === kind) && l(t).length < packOf(kind)))
     .sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile) || (man ? l(b).length - l(a).length : 0))[0] ?? tile;
+}
+// 한 칸에서는 한 종류가 정한 수까지만 싸운다. 지나가거나 밀려서 넘치게 모인 유닛은 자리를 옮길 때까지 공격하지 못한다
+export function extra(G, u) {
+  if (!soldier(u) || UNITS[u.kind].dom) return false; const l = (G.at.get(u.tile) ?? []).filter(x => x.owner === u.owner && !x.in && x.hp > 0 && soldier(x) && !UNITS[x.kind].dom); if (l.length <= packOf(u.kind) && l.every(x => x.kind === u.kind)) return false;
+  const n = new Map(); for (const x of l) n.set(x.kind, (n.get(x.kind) ?? 0) + (x.path.length ? 1 : 100)); const [keep] = [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]; if (u.kind !== keep) return true;
+  return l.filter(x => x.kind === keep).sort((a, b) => !!a.path.length - !!b.path.length || a.id - b.id).indexOf(u) >= packOf(keep);
 }
 const standing = (G, u) => !u.path.length || G.tick - (u.halt ?? -99) < 3;
 
@@ -70,7 +76,11 @@ function jam(G, u, next) { // 앞 부대가 아직 비켜 주지 않은 칸에�
   for (const x of all) if (x.owner === u.owner && x !== u && x.kind === u.kind && !x.in && x.path.length && soldier(x) && !(u.g && x.g === u.g) && (x.tile === next ? x.progress < 0.3 && x.path[0] !== u.tile : x.progress > 0 && x.path[0] === next)) n++;
   if (!n || n + mates(G, u).length <= packOf(u.kind)) return false; if (G.tick - (u.seen ?? -99) > 5) u.stuck = G.tick; u.seen = G.tick; return G.tick - u.stuck < 15 * SEC;
 }
-export const gate = (G, u, next) => soldier(u) && !u.board && u.drop === undefined && (berth(G, u, next) || jam(G, u, next));
+export const gate = (G, u, next) => soldier(u) && !u.board && u.drop === undefined && (berth(G, u, next) || pinch(G, u, next) || jam(G, u, next));
+function pinch(G, u, next) { // 적과 맞닿아 멈추게 될 칸에 다른 부대가 있으면 그 위로 지나가지 않는다. 지나가다 붙잡혀 한 칸에 겹겹이 쌓이기 때문이다
+  if (u.path.length === 1 || G.cityAt.get(next)) return false; const all = [...(G.at.get(next) ?? []), ...(G.into.get(next) ?? [])].filter(x => x.owner === u.owner && soldier(x) && !(u.g && x.g === u.g) && !(x.tile === next && x.progress > 0)); if (!all.length || all.every(x => x.kind === u.kind) && new Set(all).size + mates(G, u).length <= packOf(u.kind) || !locked(G, u, next)) return false;
+  if (G.tick - (u.seen ?? -99) > 5) u.stuck = G.tick; u.seen = u.halt = G.tick; if (G.tick - u.stuck > 3 * SEC) for (const x of mates(G, u)) { x.path = []; x.plan = null; x.seen = -99; } return true; // 3초 기다려도 막혀 있으면 멈추고 다른 자리를 찾는다
+}
 function berth(G, u, next) { // 다른 부대가 서 있는 칸에는 멈춰 서지 않는다. true면 이번에는 들어가지 않는다
   const last = u.path.length === 1, foe = !last && hostileAt(G, u.owner, u.path[1]); if (!last && !foe) return false;
   const there = (G.at.get(next) ?? []).filter(x => x.owner === u.owner && soldier(x) && (!u.g || x.g !== u.g) && standing(G, x)), team = mates(G, u);
@@ -87,10 +97,10 @@ export function squadTick(G) { // 부대가 다 모이면 다음 칸으로 함�
 export function settle(G) { // 1초에 한 번: 한 칸에 너무 많거나 종류가 섞여 서 있으면 옆 칸으로 나눠 선다
   for (const [t, l] of [...G.at]) {
     const c = G.cityAt.get(t); if (l.length < 2 && !c) continue; if (c) for (const u of l) if (!soldier(u) && u.owner === c.owner && !u.path.length && !u.board) { const x = beside(G, u.owner, u.kind, t); if (x !== t) order(G, u, x); } for (const p of new Set(l.map(u => u.owner))) {
-      const idle = l.filter(u => u.owner === p && u.hp > 0 && soldier(u) && !u.path.length && !u.plan?.length && !u.board); if (idle.length < 2 && c?.owner !== p) continue; const kinds = new Map(); for (const u of idle) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u]); let out = [];
+      const idle = l.filter(u => u.owner === p && u.hp > 0 && soldier(u) && !u.board && (!u.path.length && (!u.plan?.length || G.tick - (u.late ?? 0) > 3 * SEC) || u.path.length && !u.progress && hostileAt(G, p, u.path[0]))); if (idle.length < 2 && c?.owner !== p) continue; const kinds = new Map(); for (const u of idle) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u]); let out = [];
       if (c?.owner === p) out = idle;
-      else { const [keep, ...rest] = [...kinds.values()].sort((a, b) => b.length - a.length || a[0].id - b[0].id); out = [...keep.slice(packOf(keep[0].kind)), ...rest.flat()]; }
-      if (!out.length) continue; const m = crowds(G, p, out); for (const s of squads(out)(G)) for (const x of spotsNear(G, p, s[0].kind, t, 4, m, s.length).slice(0, 6)) if (x !== t && march(G, s, [x])) { add(m, x, s[0].kind, s.length); break; }
+      else { const [keep, ...rest] = [...kinds.values()].map(l => l.sort((a, b) => !!a.path.length - !!b.path.length || (a.g || a.id) - (b.g || b.id) || a.id - b.id)).sort((a, b) => b.length - a.length || a[0].id - b[0].id); out = [...keep.slice(packOf(keep[0].kind)), ...rest.flat()]; }
+      if (!out.length) continue; const m = crowds(G, p, out); for (const s of squads(out)(G)) for (const x of [...spotsNear(G, p, s[0].kind, t, 4, m, s.length), ...spotsNear(G, p, s[0].kind, t, 7, m, s.length)].slice(0, 12)) if (x !== t && march(G, s, [x])) { for (const u of s) u.free = Math.max(u.free ?? 0, G.tick + 5 * SEC); add(m, x, s[0].kind, s.length); break; } // 싸우는 중이라도 붙잡히지 않고 자리를 비운다
     }
   }
 }

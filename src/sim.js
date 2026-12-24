@@ -3,7 +3,7 @@ import { makeRng, hashSeed } from './rng.js';
 import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T, seasOf } from './mapgen.js';
 import { makeNations, makeCityName, dress } from './names.js';
 import { neighbors, within, distance } from './hex.js';
-import { beside, send, gate, squadTick, settle, split } from './squad.js';
+import { extra, beside, send, gate, squadTick, settle, split } from './squad.js';
 import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, FORT, PROJECTS, SPACE_NEED, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
 import { diplomacyCommand, diplomacyTick, passCommand, declare, taxOf, burden, subjectsOf, setFree } from './diplomacy.js';
 import { clash, prepLeft, closed, mayPass, evict, findLost, battles, flankBonus, sway, tierOf, supportTick, speech, isRebel, guarded as fenced } from './war.js';
@@ -423,7 +423,7 @@ function fall(G, p, by) {
 function rest(G, u) { const max = maxHp(u.kind); if (u.hp < max && G.tick - u.last > 6 * SEC && G.tick % SEC === u.id % SEC) u.hp = Math.min(max, u.hp + max * (G.owner[u.tile] === u.owner ? 0.015 : 0.005) * fx(G, u.owner, 'heal')); } // 싸우지 않으면 회복한다
 function fight(G) {
   for (const u of G.units.slice()) {
-    if (u.hp <= 0 || u.in) continue; if (u.cd > 0) { u.cd--; continue; } const s = G.S[u.owner], d = UNITS[u.kind]; if (!s.war.size || !d.str) { rest(G, u); continue; }
+    if (u.hp <= 0 || u.in) continue; if (u.cd > 0) { u.cd--; continue; } const s = G.S[u.owner], d = UNITS[u.kind]; if (!s.war.size || !d.str) { rest(G, u); continue; } if (extra(G, u)) continue;
     let foe = null, best = -1; const aim = u.path.length ? u.goal : -1;
     for (const t of within(G.map, u.tile, d.range ?? 1)) {
       if (G.fog[u.owner][t] !== 2) continue; const c = G.cityAt.get(t), melee = !d.range;
@@ -443,7 +443,7 @@ function fight(G) {
 
 // ---------- 진행 ----------
 // 스스로 움직이는 부대는 맞붙은 적을 두고 다른 데로 가지 않는다. 직접 움직인 유닛과, 이동이나 후퇴를 눌러 준 군단(u.free)은 언제든 뺄 수 있다
-const locked = (G, u) => (u.corps ? !u.hand : isRebel(G, u.owner) || !!G.bots?.has(u.owner)) && !(G.tick - (u.wide ?? -1e9) < 6 * SEC) && !(u.free > G.tick) && !UNITS[u.kind].dom && G.S[u.owner].war.size > 0 && within(G.map, u.tile, UNITS[u.kind].range ?? 1).some(t => t !== u.tile && G.fog[u.owner][t] === 2 && G.at.get(t)?.some(o => UNITS[o.kind].str && !UNITS[o.kind].dom && !o.in && clash(G, u.owner, o.owner)));
+export const locked = (G, u, at = u.tile) => (u.corps ? !u.hand : isRebel(G, u.owner) || !!G.bots?.has(u.owner)) && !(G.tick - (u.wide ?? -1e9) < 6 * SEC) && !(u.free > G.tick) && !UNITS[u.kind].dom && G.S[u.owner].war.size > 0 && within(G.map, at, UNITS[u.kind].range ?? 1).some(t => t !== at && G.fog[u.owner][t] === 2 && G.at.get(t)?.some(o => UNITS[o.kind].str && !UNITS[o.kind].dom && !o.in && clash(G, u.owner, o.owner)));
 export function step(G) {
   if (G.over) return new Set(); G.tick++; const dirty = new Set(), heads = new Map(), into = G.into = new Map(), enter = (u, t) => { const l = into.get(t); if (l) l.push(u); else into.set(t, [u]); }; indexUnits(G); for (const u of G.units) if (u.progress > 0 && u.path.length && !u.in) enter(u, u.path[0]); // into: 그 칸으로 들어서는 중인 유닛
   for (const u of G.units) {

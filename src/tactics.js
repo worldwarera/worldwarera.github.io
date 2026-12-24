@@ -10,7 +10,8 @@ import { clash, mayPass } from './war.js';
 const FAR = 11, still = u => !u.progress && !u.path.length; // 이만큼 걸어서 닿는 자리까지만 찾는다
 function reach(G, p, kind, from) { // 적을 피해 걸어서 닿는 칸들과 걸리는 품
   const m = new Map([[from, { c: 0, by: -1 }]]), q = [from];
-  for (let i = 0; i < q.length; i++) { const t = q[i], a = m.get(t).c; for (const n of neighbors(G.map, t)) { const c = a + moveCost(G, kind, t, n), old = m.get(n); if (c > FAR || old && old.c <= c + 1e-6 || !canEnter(G, p, kind, n) || foreignCity(G, p, n) || G.owner[n] >= 0 && G.owner[n] !== G.owner[t] && !mayPass(G, p, G.owner[n]) || G.fog[p][n] === 2 && hostileAt(G, p, n)) continue; m.set(n, { c, by: t }); q.push(n); } }
+  const shut = t => t !== from && G.at.get(t)?.some(u => u.owner === p && soldier(u) && !u.in && still(u)) && neighbors(G.map, t).some(n => G.fog[p][n] === 2 && hostileAt(G, p, n)); // 적과 맞닿은 우리 부대 위로는 지나가지 않는다
+  for (let i = 0; i < q.length; i++) { const t = q[i], a = m.get(t).c; if (shut(t)) continue; for (const n of neighbors(G.map, t)) { const c = a + moveCost(G, kind, t, n), old = m.get(n); if (c > FAR || old && old.c <= c + 1e-6 || !canEnter(G, p, kind, n) || foreignCity(G, p, n) || G.owner[n] >= 0 && G.owner[n] !== G.owner[t] && !mayPass(G, p, G.owner[n]) || G.fog[p][n] === 2 && hostileAt(G, p, n)) continue; m.set(n, { c, by: t }); q.push(n); } }
   return m;
 }
 function go(G, S, way, to) { // 찾은 길 그대로 함께 간다

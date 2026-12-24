@@ -12,7 +12,7 @@ import { nationHtml, religionHtml, diplomacyHtml, peacePlan, newDeal, askHtml } 
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { landsOf, generateMap, isPassable, isWater, T, RESOURCES, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
-import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { halves, packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
+import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { extra, halves, packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 // 시험용 판: 도시마다 역할을 미리 정해 둔다. 역할이 없을 때는 따로 시험한다
 const createGame = o => { const G = newGame(o); for (const c of G.cities) { c.role = 'work'; recalc(G, c); } return G; };
@@ -612,4 +612,11 @@ test('정복 승리는 수도 절반, 과학 승리는 현대 기술 4개와 우
   let G = world('half'); const n = G.nations.length; assert.equal(capNeed(G), n / 2); G.cities.forEach((c, i) => { if (i && i < n / 2 - 1) c.owner = 0; }); run(G, 2); assert.ok(!G.over); G.cities[n / 2 - 1].owner = 0; run(G, 2); assert.deepEqual(G.over, { p: 0, how: 'conquest' });
   G = world('space'); const s = G.S[0], c = G.cities[0], last = TECHS.filter(t => t.era === 7); grant(G, 0, 7); for (const t of last.slice(0, 3)) s.techs.add(t.id); assert.match(buildProblem(G, c, 'p:satellite'), /4개/); s.techs.add(last[3].id);
   for (const k of ['satellite', 'moon', 'colony']) { assert.equal(buildProblem(G, c, 'p:' + k), ''); assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'p:' + k }), ''); for (let i = 0; i < 20 && c.bq.length; i++) { c.bp = 1e6; run(G, 1); } } assert.deepEqual(G.over, { p: 0, how: 'science' });
+});
+test('한 칸에 넘치게 겹친 유닛은 공격하지 못하고, 싸우는 중에도 옆 칸으로 나뉜다', () => {
+  for (const ai of [false, true]) {
+    const G = createGame({ seed: 'b1', size: 'small', type: 'pangaea', speed: 'normal', players: 8 }), { map } = G, ok = t => isPassable(map, t) && !isWater(map, t); G.noEvents = true; G.units = []; G.owner.fill(-1); G.S[0].war.add(1); G.S[1].war.add(0); G.fog[0].fill(1); G.fog[1].fill(1); if (ai) G.bots = new Set([0]);
+    const a = map.terrain.findIndex((_, t) => G.cities.every(c => distance(map, c.tile, t) > 6) && within(map, t, 3).every(ok)), b = neighbors(map, a)[0], l = []; for (let i = 0; i < 17; i++) l.push(addUnit(G, 'tank', 0, a)); for (let i = 0; i < 5; i++) addUnit(G, 'mbt', 1, b).hp = 9999; indexUnits(G); updateFog(G, 0); updateFog(G, 1);
+    assert.equal(l.filter(u => !extra(G, u)).length, packOf('tank')); run(G, 1); assert.ok(l.filter(u => u.last > 0).length <= packOf('tank')); run(G, 14); const n = new Map(); for (const u of G.units) if (u.owner === 0 && !u.path.length) n.set(u.tile, (n.get(u.tile) ?? 0) + 1); assert.ok(Math.max(...n.values()) <= packOf('tank'), JSON.stringify([...n]));
+  }
 });
