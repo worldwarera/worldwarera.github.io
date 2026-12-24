@@ -8,7 +8,7 @@ const ALL = LIST.flatMap(g => g[1]), NAME = Object.fromEntries(ALL.map(([id, n])
 const fresh = () => ({ keys: Object.fromEntries(ALL.map(([id, , c]) => [id, c])), swap: false, mod: 'Shift' });
 const banned = c => !/^[A-Z][A-Za-z0-9]{1,24}$/.test(c) || /^(Escape|Enter|NumpadEnter|F\d+|CapsLock|Shift.*|Control.*|Alt.*|Meta.*|OS.*|Lang.*|ContextMenu|PrintScreen|Unidentified)$/.test(c);
 const read = () => { // 저장된 값이 망가졌거나 겹치면 처음 키로 돌아간다
-  const s = fresh(); try { const x = JSON.parse(localStorage.wweKeys ?? '{}'), k = { ...s.keys }; for (const id in k) if (typeof x.keys?.[id] === 'string' && !banned(x.keys[id])) k[id] = x.keys[id]; if (new Set(Object.values(k)).size === ALL.length) s.keys = k; s.swap = x.swap === true; if (MODS.includes(x.mod)) s.mod = x.mod; } catch { /* 처음 키를 쓴다 */ } return s;
+  const s = fresh(); try { const x = JSON.parse(localStorage.wweKeys ?? '{}'), k = { ...s.keys }; for (const id in k) if (typeof x.keys?.[id] === 'string' && !banned(x.keys[id])) k[id] = x.keys[id]; for (const id in k) if (x.keys && x.keys[id] === undefined && Object.keys(k).some(o => o !== id && k[o] === k[id])) k[id] = [...'IOJKMUYL'].map(c => 'Key' + c).find(c => !Object.values(k).includes(c)) ?? k[id]; /* 새로 생긴 기능의 처음 키를 이미 쓰고 있으면 빈 키를 준다 */ if (new Set(Object.values(k)).size === ALL.length) s.keys = k; s.swap = x.swap === true; if (MODS.includes(x.mod)) s.mod = x.mod; } catch { /* 처음 키를 쓴다 */ } return s;
 };
 let now = read(), waiting = '', message = '';
 const save = () => { try { localStorage.wweKeys = JSON.stringify(now); } catch { /* 저장소를 못 쓰면 이번에만 쓴다 */ } };

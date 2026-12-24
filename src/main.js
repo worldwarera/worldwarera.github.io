@@ -381,7 +381,7 @@ addEventListener('keydown', e => { // 조작키 설정에서 새 키를 기다�
 addEventListener('keydown', e => {
   if (!running || e.target.matches('input,select') || e.ctrlKey || e.metaKey || e.altKey) return; keys.add(e.code); paintAt = 0;
   if (e.code === 'Escape') { if (aiming || stack >= 0) { aiming = false; stack = -1; } else if (panel) setPanel(''); else { city = 0; sel = []; } return; }
-  const a = actionOf(e.code); if (!a || e.code === 'Space' && e.target.matches('button')) return; e.preventDefault(); if (a === 'home2' || a === 'army2') setPanel(a.slice(0, 4)); else if (PANELS[a] && a !== 'home') setPanel(a); else DO[a]?.();
+  const a = actionOf(e.code); if (!a || e.code === 'Space' && e.target.matches('button')) return; e.preventDefault(); const tab = DO[a] ? '' : a.replace('2', ''); if (PANELS[tab]) setPanel(tab); else DO[a]?.(); // 군대 고르기(army)와 군단 창(army2)처럼 이름이 비슷한 것은 하는 일이 먼저다
 });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear()); addEventListener('resize', view.resize);
 addEventListener('beforeunload', e => { if (running && mode === 'host' && people.filter(p => p.human).length > 1) e.preventDefault(); });
