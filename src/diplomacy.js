@@ -5,6 +5,7 @@ import { TECH, ERAS, UNITS } from './data.js';
 import { dress } from './names.js';
 import { distance, within } from './hex.js';
 import { packOf, garrison, soldier } from './squad.js';
+import { PREP, expel } from './war.js';
 import { SEC, RATE, held, runs, citiesOf, has, fighter, canEnter, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeProblem, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
 
 export const OFFER_TIME = 60, ALLY_BLOC = 3, REVOLT = { protect: 30, colony: 50 }
@@ -200,7 +201,7 @@ export function quitDeal(G, p, id) { // 거래를 스스로 끊는다. 기간을
 const tellAll = (G, text, ...must) => G.nations.forEach((_, i) => { if (must.includes(i) || must.some(m => G.S[i].met.has(m))) say(G, i, text); });
 
 // ---------- 전쟁과 평화 ----------
-function setWar(G, a, b) { if (a === b || atWar(G, a, b)) return; for (const [x, y] of [[a, b], [b, a]]) { const s = G.S[x]; s.war.add(y); s.trade.delete(y); s.ally.delete(y); s.since[y] = G.tick; s.met.add(y); say(G, x, { k: 'war', o: y, by: a }); } G.offers = G.offers.filter(o => !(o.from === a && o.to === b || o.from === b && o.to === a)); dropDeals(G, d => d.a === a && d.b === b || d.a === b && d.b === a); G.S[b].rel[a] = Math.min(G.S[b].rel[a], -50); G.S[a].rel[b] = Math.min(G.S[a].rel[b], -20); }
+function setWar(G, a, b) { if (a === b || atWar(G, a, b)) return; for (const [x, y] of [[a, b], [b, a]]) { const s = G.S[x]; s.war.add(y); s.trade.delete(y); s.ally.delete(y); s.since[y] = G.tick; s.prep[y] = G.tick + (G.prepTime ?? PREP) * SEC; s.pass.delete(y); s.met.add(y); say(G, x, { k: 'war', o: y, by: a }); } expel(G, a, b); expel(G, b, a); G.S[a].sup = Math.min(G.S[a].sup, 50); G.S[b].sup = Math.max(G.S[b].sup, 70); remod(G, a); remod(G, b); G.offers = G.offers.filter(o => !(o.from === a && o.to === b || o.from === b && o.to === a)); dropDeals(G, d => d.a === a && d.b === b || d.a === b && d.b === a); G.S[b].rel[a] = Math.min(G.S[b].rel[a], -50); G.S[a].rel[b] = Math.min(G.S[a].rel[b], -20); }
 export const HOSTILE = -10; // 이보다 낮으면 적대적. 전쟁은 적대적인 사이에서만 선포한다
 export const hostile = (G, a, b) => Math.round(Math.min(G.S[a].rel[b] ?? 0, G.S[b].rel[a] ?? 0)) < HOSTILE;
 export function warProblem(G, p, o, loose = false) { // loose: 적대적인 사이인지는 따지지 않는다
@@ -324,7 +325,7 @@ export function judge(G, p, x) { // p: 제안을 받은 쪽
   const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x) + Math.max(-30, rel) * 0.35 * e;
   if (P('ease') || P('raise')) { const u = s.lord === o ? null : G.S[o].unrest; if (P('ease')) { const t = u === null ? s : G.S[o], cut = x.tax ? burden(taxOf(t)) - burden(x.tax) : 0; v += u === null ? cut * 4 * e : e * (-1.7 * cut + 90 * u / REVOLT[t.tie] + Math.max(0, rel - 15)); } if (P('raise')) v += u === null ? 250 * e : e * (-210 + 240 * u / 70 + Math.max(0, rel - 15)); }
   if (P('peace')) for (const c of occupied(G, p, o)) { const ours = c.was === p || G.S[c.was].lord === p, w = (200 + c.pop * 12) * e; v += !kept(G, x, c) ? ours ? w : -w * 0.8 : ours ? -w * 0.45 : w * 0.45; } // 점령지를 돌려받는지, 내주는지
-  if (P('peace')) v += t < 45 ? -300 * e : ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 280) - 1); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; const bond = P('ally') && commonFoe(G, p, o) ? 25 : 0; if (rivalOf(G, p) === o && !war && !x.threat) v -= 60 * e; // 함께 맞설 상대가 있으면 동맹을 더 쉽게 맺고, 너무 앞서가는 국가와는 거래를 꺼린다
+  if (P('peace')) v += t < 100 ? -300 * e : (ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 380) - 1)) + (s.sup < 40 ? (40 - s.sup) * 3 * e : 0); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; const bond = P('ally') && commonFoe(G, p, o) ? 25 : 0; if (rivalOf(G, p) === o && !war && !x.threat) v -= 60 * e; // 함께 맞설 상대가 있으면 동맹을 더 쉽게 맺고, 너무 앞서가는 국가와는 거래를 꺼린다
   if (P('ally')) v += rel < (x.aterm > 600 ? 55 : 35) - bond ? -500 * e : (rel + bond - 40) * 5 * e + (ratio > 0.6 ? 40 * e : -40 * e);
   const yield_ = colony => { const danger = war || [...s.war].some(w => army(G, w) > army(G, p) * 1.4); return (ratio > 2.2 && (danger || x.threat) ? 160 * (ratio - 2.2) : ratio > 4 && rel > 20 ? -100 : -1200) * e - (colony ? 420 * e : 0); };
   if (P('protect')) v += yield_(false); if (P('colony')) v += s.lord === o ? -300 * e : yield_(true); if (P('submit')) v += 200 * e; if (P('serve')) v += 320 * e; if (P('free')) v += s.lord === o ? 400 * e : -420 * e * (1 - G.S[o].unrest / 140);

@@ -10,16 +10,16 @@ export function progress(G, i) { // 네 가지 승리에 얼마나 다가갔는�
 }
 export const lead = (G, i) => Object.entries(progress(G, i)).sort((a, b) => b[1] - a[1])[0]; // 가장 앞선 승리와 그 정도
 // 다른 국가들의 평균보다 얼마나 앞섰는지. 시대처럼 모두가 함께 오르는 값에 속지 않는다
-export function edges(G, i) { const live = G.nations.map(n => n.id).filter(o => G.S[o].alive).map(o => progress(G, o)), me = progress(G, i); for (const k in me) me[k] -= live.reduce((a, x) => a + x[k], 0) / live.length; return me; }
+export function edges(G, i) { const live = G.nations.map(n => n.id).filter(o => G.S[o].alive && G.nations[o].rebel === undefined).map(o => progress(G, o)), me = progress(G, i); for (const k in me) me[k] -= live.reduce((a, x) => a + x[k], 0) / live.length; return me; }
 export const strong = (G, i) => Object.entries(edges(G, i)).sort((a, b) => b[1] - a[1])[0][0]; // 남보다 가장 앞선 승리
 const memo = new WeakMap();
 function dangers(G) { // 2초마다 다시 잰다
-  const at = Math.floor(G.tick / (2 * SEC)), old = memo.get(G); if (old?.at === at) return old.d; const live = G.nations.map(n => n.id).filter(i => G.S[i].alive), top = Math.max(1, ...live.map(i => army(G, i))), d = G.nations.map((_, i) => live.includes(i) ? lead(G, i)[1] + 0.35 * army(G, i) / top : 0);
+  const at = Math.floor(G.tick / (2 * SEC)), old = memo.get(G); if (old?.at === at) return old.d; const live = G.nations.map(n => n.id).filter(i => G.S[i].alive && G.nations[i].rebel === undefined), top = Math.max(1, ...live.map(i => army(G, i))), d = G.nations.map((_, i) => live.includes(i) ? lead(G, i)[1] + 0.35 * army(G, i) / top : 0);
   memo.set(G, { at, d }); return d;
 }
 export const danger = (G, i) => dangers(G)[i];
 export function rivalOf(G, p) { // p가 견제할 만큼 앞서가는 국가. 없으면 -1
-  if (G.tick * G.speed < 480 * SEC) return -1; const d = dangers(G), live = G.nations.map(n => n.id).filter(i => G.S[i].alive), mean = live.reduce((a, i) => a + d[i], 0) / live.length, s = G.S[p];
+  if (G.tick * G.speed < 480 * SEC) return -1; const d = dangers(G), live = G.nations.map(n => n.id).filter(i => G.S[i].alive && G.nations[i].rebel === undefined), mean = live.reduce((a, i) => a + d[i], 0) / live.length, s = G.S[p];
   const o = live.filter(i => i !== p && s.met.has(i) && !s.ally.has(i) && s.lord !== i && G.S[i].lord !== p && G.S[i].lord < 0).sort((a, b) => d[b] - d[a])[0]; return o !== undefined && d[o] > mean * 1.3 + 0.08 && d[o] > d[p] + 0.08 ? o : -1;
 }
 // 두 국가가 함께 맞서는 상대가 있는지

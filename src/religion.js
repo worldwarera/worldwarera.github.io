@@ -1,16 +1,17 @@
 // 종교: 창시, 전파, 전도, 종교 승리. 규칙 계산은 방장 쪽에서만 돈다.
 import { BELIEFS, FOUND_FAITH, FAITH_SHARE, FAITH_CITY, FAITH_HOLD, UNITS } from './data.js';
 import { distance } from './hex.js';
+import { sway } from './war.js';
 import { SEC, held, HELD, citiesOf, has, atWar, say, sayAll, remod, recalc, win, kill, order, addUnit, indexUnits, fell, shotOf } from './sim.js';
 
 export const PRE = ['', '', '', '영원한 ', '고요한 ', '붉은 ', '푸른 ', '하얀 ', '검은 ', '잊힌 ', '깨어난 ', '거룩한 ', '떠도는 ', '숨은 ', '타오르는 ', '흐르는 ', '첫 번째 ', '마지막 ', '일곱 ', '위대한 '], STEM = ['여명', '별빛', '은하', '불꽃', '바람', '심연', '대지', '거목', '천둥', '백야', '샘물', '거울', '노을', '서리', '강물', '새벽', '구름', '모래', '등불', '메아리', '달빛', '햇살', '바다', '이슬', '숲', '안개', '눈꽃', '화산', '용암', '수정', '호박', '진주', '은빛', '황금', '청동', '무지개', '유성', '혜성', '북극성', '그믐', '보름달', '일식', '황혼', '한낮', '첫눈', '봄비', '소나기', '폭풍', '회오리', '파도', '산호', '갈대', '연꽃', '매화', '붉은꽃', '가시나무', '씨앗', '뿌리', '이삭', '포도', '사슴', '늑대', '흰까마귀', '고래', '나비', '불사조', '용', '거북', '왕관', '방패', '저울', '열쇠', '나침반', '돛', '종소리', '피리', '물레', '화로', '재', '연기', '꿈', '침묵', '기억', '약속', '숨결', '그림자', '눈물', '웃음', '이름', '문턱', '계단', '다리', '우물', '돌탑', '사막', '빙하', '동굴', '봉우리', '샛별'], FORM = ['교', '신앙', '교단', '의 길', '회', '성회', '의 서약', '의 빛', '의 집', '의 문', '의 목소리', '의 노래', '의 맹세', '의 제단', '형제단', '수도회', '숭배', '의 가르침'];
 export const MARK = ['☀️', '🌙', '⭐', '🔥', '🌊', '🌳', '⚡', '🕊️', '👁️', '🌸', '🔔', '🐍', '🦅', '🐚', '🍃', '💠'];
-export const maxReligions = G => Math.ceil(G.nations.length * 0.6);
+export const maxReligions = G => Math.ceil(G.nations.filter(n => n.rebel === undefined).length * 0.6);
 export const religionOf = (G, p) => G.religions.findIndex(r => r.p === p); // 이 국가가 만든 종교
 export const missionaryCost = (G, p) => Math.round((36 + G.S[p].era * 30) * (1 + 0.15 * G.units.filter(u => u.owner === p && u.kind === 'missionary').length));
 export const reformCost = 220, feastCost = (G, p) => Math.round(60 + G.S[p].era * 50 + citiesOf(G, p).reduce((a, c) => a + c.pop, 0) * 0.8), FEAST = 90;
 export const CREED_WAIT = 120;
-export const winNeed = G => Math.ceil(G.S.filter(s => s.alive).length * FAITH_SHARE);
+export const winNeed = G => Math.ceil(G.S.filter((s, i) => s.alive && G.nations[i].rebel === undefined).length * FAITH_SHARE);
 
 export function foundReligionProblem(G, p) {
   if (religionOf(G, p) >= 0) return '이미 종교를 만들었습니다'; if (!has(G, p, 'ritual')) return '제사 기술이 필요합니다';
@@ -23,7 +24,8 @@ export function creedProblem(G, p, r) {
 }
 export function reformProblem(G, p) { const r = G.religions[religionOf(G, p)]; if (!r) return '먼저 종교를 만들어야 합니다'; if (r.b.length > 1) return '이미 개혁했습니다'; if (!has(G, p, 'theology')) return '신학 기술이 필요합니다'; if (G.S[p].faith < reformCost) return `신앙 ${reformCost}이 필요합니다`; return ''; }
 export function missionaryProblem(G, p, c) { if (!c || c.owner !== p) return '내 도시가 아닙니다'; if (held(G, c)) return HELD; if (!(c.r >= 0)) return '종교를 믿는 도시여야 합니다'; if (!c.b.some(b => b === 'shrine' || b === 'temple' || b === 'cathedral')) return '성소나 신전이 필요합니다'; if (G.S[p].faith < missionaryCost(G, p)) return `신앙 ${missionaryCost(G, p)}이 필요합니다`; return ''; }
-export function feastProblem(G, p) { const s = G.S[p]; if (!(s.r >= 0)) return '먼저 국교를 정해야 합니다'; if (s.feast) return `축제가 ${s.feast}초 남았습니다`; if (s.faith < feastCost(G, p)) return `신앙 ${feastCost(G, p)}이 필요합니다`; return ''; }
+export const feastGold = (G, p) => Math.round(Math.max(70 * (1 + G.S[p].era), (G.S[p].inc.gold ?? 0) * 150) / 5) * 5; // 금으로 여는 축제
+export function feastProblem(G, p, gold = false) { const s = G.S[p]; if (!gold && !(s.r >= 0)) return '먼저 국교를 정해야 합니다'; if (s.feast) return `축제가 ${s.feast}초 남았습니다`; if (gold ? s.gold < feastGold(G, p) : s.faith < feastCost(G, p)) return gold ? `금 ${feastGold(G, p)}이 필요합니다` : `신앙 ${feastCost(G, p)}이 필요합니다`; return ''; }
 
 // 한 종교의 신자가 늘면 다른 종교와 무신자는 그만큼 준다. 값은 신자 비율(%)
 export function convert(c, r, x) { const had = c.f[r] ?? 0, add = Math.min(100 - had, x), k = had >= 100 ? 1 : (100 - had - add) / (100 - had); for (let i = 0; i < c.f.length; i++) c.f[i] = (c.f[i] ?? 0) * k; while (c.f.length < r) c.f.push(0); c.f[r] = had + add; }
@@ -50,7 +52,7 @@ export function religionCommand(G, p, cmd) {
   if (cmd.t === 'ban') { const why = banProblem(G, p); if (why) return why; s.ban = !!cmd.on; s.banAt = G.tick; if (!s.ban) for (const u of G.units) if (u.owner === p) u.hunt = 0; G.nations.forEach((_, i) => { if (i !== p && G.S[i].met.has(p)) say(G, i, `${G.nations[p].name}: 포교금지령을 ${s.ban ? '내렸습니다' : '거두었습니다'}`); }); return ''; }
   if (cmd.t === 'reform') { if (!belief) return '교리를 고르세요'; const why = reformProblem(G, p); if (why) return why; const r = G.religions[religionOf(G, p)]; if (r.b.includes(belief)) return '이미 고른 교리입니다'; s.faith -= reformCost; r.b.push(belief); G.nations.forEach((_, i) => remod(G, i)); sayAll(G, `${r.name}: 새 교리 ${BELIEFS[belief].name}`); return ''; }
   if (cmd.t === 'missionary') { const c = G.cities.find(x => x.id === cmd.city), why = missionaryProblem(G, p, c); if (why) return why; s.faith -= missionaryCost(G, p); const u = addUnit(G, 'missionary', p, c.tile); u.n = 3; u.r = c.r; indexUnits(G); return ''; }
-  if (cmd.t === 'feast') { const why = feastProblem(G, p); if (why) return why; s.faith -= feastCost(G, p); s.feast = FEAST; remod(G, p); return ''; }
+  if (cmd.t === 'feast') { const gold = cmd.gold === true, why = feastProblem(G, p, gold); if (why) return why; if (gold) s.gold -= feastGold(G, p); else s.faith -= feastCost(G, p); s.feast = FEAST; sway(G, p, 8); remod(G, p); return ''; }
   return '잘못된 명령입니다';
 }
 // ---------- 포교금지령: 켜 두면 우리 군대가 영토에 들어온 다른 종교의 선교사를 처형한다 ----------
