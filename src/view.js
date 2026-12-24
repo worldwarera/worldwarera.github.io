@@ -30,7 +30,7 @@ export function createView(canvas, sound) {
 
   const U = { uFog: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uLines: { value: 1 }, uFogColor: { value: new THREE.Color(FOG_COLOR) } };
   const cam = { x: 0, z: 0, dist: 17, yaw: 0, tx: 0, tz: 0, tdist: 17, tyaw: 0 };
-  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, redRings = [], hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
+  let G, me, root, fogTex, fogNow, heights, unitViews = new Map(), rings, hoverRing, pathLine, rallyLine, rallyRing, rallyKey = '', disposables = [], flagMats, borderMats, borders, flags, cityViews, geoms, cityRev, knownRev, propMat, propAt, cleared, hidden, reveal = null, lastFx = 0;
 
   // 모든 재질에 같은 안개 처리를 넣는다: 픽셀의 월드 좌표 → 육각 타일 → 시야 값
   function fogged(material, { grid = false, water = false, rig = null, tex = false } = {}) {
@@ -352,7 +352,7 @@ export function createView(canvas, sound) {
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
     U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true }, { tex: true }); works = new Map(); worker = {}; crane = null; treeSig = plotSig = ''; plots = null;
     dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
-    rings = []; redRings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
+    rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
     rallyLine = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#ff2a1c', depthTest: false, transparent: true, side: THREE.DoubleSide })); rallyLine.renderOrder = 6; rallyLine.frustumCulled = false; rallyLine.visible = false; rallyKey = ''; rallyRing = ring('#ff2a1c', 0.78, 0.95, 0.95);
     root.add(hoverRing, pathLine, rallyLine, rallyRing);
@@ -422,8 +422,6 @@ export function createView(canvas, sound) {
       if (many > 1 ? team.sel && nth === 0 : sel.has(u.id)) { let r = rings[ringN]; if (!r) { rings.push(r = ring('#fff4c2', 0.84, 0.95, 0.95)); root.add(r); } ringN++; r.visible = true; r.position.set(many > 1 ? cx : x, p.y + 0.06, many > 1 ? cz : z); r.scale.setScalar((many > 1 ? 0.95 : 0.6) + Math.sin(U.uTime.value * 4) * 0.02); }
     }
     for (let i = ringN; i < rings.length; i++) rings[i].visible = false;
-    let redN = 0; for (const b of G.battles ?? []) for (const t of [b.a, b.b]) { let r = redRings[redN]; if (!r) { redRings.push(r = ring('#ff3b28', 0.86, 0.98, 0.9)); root.add(r); } redN++; const o = center(G.map, t); r.visible = reveal || sees(t); r.position.set(o.x, groundY(t) + 0.05, o.z); r.material.opacity = 0.7 + Math.sin(U.uTime.value * 5) * 0.2; } // 싸우는 두 칸의 붉은 테두리
-    for (let i = redN; i < redRings.length; i++) redRings[i].visible = false;
     for (const [id, v] of unitViews) if (!alive.has(id)) {
       unitViews.delete(id); if (!doomed.has(id) || !v.m.visible || corpses.length > 40) { dropUnit(v); continue; }
       const dom = v.kind === 'boat' ? 'sea' : UNITS[v.kind].dom; root.remove(v.bar); if (v.tag) root.remove(v.tag); if (v.f) { v.m.remove(v.f); flags.delete(v.f); v.f = null; } corpses.push({ v, t: -0.25, y: v.m.position.y, sea: dom === 'sea', air: dom === 'air', hull: ['catapult', 'cannon', 'artillery', 'tank', 'mbt', 'mech', 'rocket', 'settler'].includes(v.kind) });
