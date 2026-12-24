@@ -8,7 +8,7 @@ import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, PROJECTS, GOVS, PO
 import { diplomacyCommand, diplomacyTick, passCommand, declare, taxOf, burden, subjectsOf, setFree } from './diplomacy.js';
 import { clash, prepLeft, closed, mayPass, evict, retreats, battles, flankBonus, sway, tierOf, supportTick, speech, isRebel, guarded as fenced } from './war.js';
 import { corpsCommand, corpsTick, engage } from './corps.js';
-import { homeCommand, homeTick, moodOf, roleFx, rebelTook, rebelSlot, cheer } from './home.js';
+import { homeCommand, homeTick, moodOf, roleFx, noRole, NO_ROLE, rebelTook, rebelSlot, cheer } from './home.js';
 import { prayCommand, prayTick } from './mission.js';
 import { banTick, religionCommand, preach, missions, religionTick, tithe } from './religion.js';
 
@@ -129,7 +129,7 @@ function settleHeld(G) { // 원래 주인이 정해진 시간 안에 되찾지 �
 }
 
 export function buildProblem(G, c, key, p = c.owner) {
-  const it = itemOf(key), s = G.S[p]; if (!it) return '만들 수 없습니다'; const { t, id, def } = it; if (def.faith && t === 'u') return '신앙으로 부르는 유닛입니다';
+  const it = itemOf(key), s = G.S[p]; if (!it) return '만들 수 없습니다'; const { t, id, def } = it; if (def.faith && t === 'u') return '신앙으로 부르는 유닛입니다'; if (p === c.owner && noRole(G, c)) return NO_ROLE;
   if (!has(G, p, def.tech)) return `${TECH[def.tech].name} 기술이 필요합니다`;
   if (t === 'u') { if (held(G, c)) return HELD; if (!hasResource(G, p, def.res)) return `${RESOURCES.find(r => r?.key === def.res).name} 자원이 없습니다. 영토에 넣거나 외교로 빌려 오세요`; if (def.dom === 'sea' && !portOk(G, c)) return '바닷가 도시나 항구가 있는 도시에서만 만들 수 있습니다'; if (id === 'settler' && c.pop - c.queue.filter(q => q === key).length < 2) return c.queue.includes(key) ? '인구가 더 늘어야 또 예약할 수 있습니다' : '인구가 2 이상이어야 합니다'; }
   if (t === 'b') { if (c.b.includes(id) || c.bq.includes(key)) return '이미 있습니다'; if (def.coast && !seaOf(G, c).length) return '도시 영토 안에 바다가 있어야 합니다'; if (!def.core && !sitesOf(G, c, id).length) return def.coast ? '영토 안에 땅과 맞닿은 빈 바다 칸이 없습니다' : '영토 안에 빈 칸이 없습니다. 인구를 늘려 땅을 넓히거나 다른 건물을 없애세요'; }

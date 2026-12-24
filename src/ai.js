@@ -90,7 +90,7 @@ function homeland(G, p, m, cities, do_) { // 내정: 사건에 답하고, 불만
   const s = G.S[p], st = m.style, war = foesOf(G, p).length; if (s.ev && G.tick - s.ev.at > (3 + s.ev.at % 5) * m.lv.slow * SEC) { const E = EVENTS[s.ev.id], rich = !s.ev.cost || s.gold > s.ev.cost * 1.3; if (!do_({ t: 'event', yes: rich && G.rng.next() < E.ai })) do_({ t: 'event', yes: false }); }
   for (const c of cities) if ((c.anger ?? 0) > 30 && !sootheProblem(G, p, c) && s.gold > sootheCost(G, p, c) * 1.1) do_({ t: 'soothe', city: c.id });
   if (war && s.sup < 42 && !speechProblem(G, p) && s.gold > speechCost(G, p) * 1.3) do_({ t: 'speech' }); const sad = cities.filter(c => moodOf(c) === 0).length; if (!s.feast && sad > 1 && sad >= cities.length * 0.3 && s.gold > feastGold(G, p) * 1.5) do_({ t: 'feast', gold: true });
-  if (every(G, m, 'roles', 45)) for (const c of cities) { const r = c.pop < 5 ? 'farm' : war && st.aim === 'conquest' ? 'army' : s.inc.gold < 1 ? 'trade' : st.aim === 'science' || st.aim === 'culture' ? c.id % 3 ? 'study' : 'work' : c.id % 3 ? 'work' : 'trade'; if (r !== c.role) do_({ t: 'role', city: c.id, role: r }); }
+  if (every(G, m, 'roles', 45) || cities.some(c => !c.role)) for (const c of cities) { const r = c.pop < 5 ? 'farm' : war && st.aim === 'conquest' ? 'army' : s.inc.gold < 1 ? 'trade' : st.aim === 'science' || st.aim === 'culture' ? c.id % 3 ? 'study' : 'work' : c.id % 3 ? 'work' : 'trade'; if (r !== c.role) do_({ t: 'role', city: c.id, role: r }); }
   if (every(G, m, 'pass', 40)) for (const o of s.met) if (G.S[o].alive && !atWar(G, p, o)) { const on = s.pass.has(o); if (!on && s.rel[o] >= 45 && o !== m.rival) do_({ t: 'pass', to: o, on: true }); else if (on && s.rel[o] < 15) do_({ t: 'pass', to: o, on: false }); }
 }
 const lands = landsOf;

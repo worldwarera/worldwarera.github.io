@@ -28,6 +28,7 @@ export function sootheProblem(G, p, c) { const left = Math.ceil(((c.soothed ?? -
 
 // ---------- 도시 역할 ----------
 export const ROLES = { farm: ['농업', '🌾', '식량과 성장 +20%'], work: ['공업', '⚒️', '건물 생산 +20%'], army: ['군사', '⚔️', '유닛 생산 +20%'], trade: ['상업', '💰', '금 +20%'], study: ['학문', '📚', '과학과 문화 +20%'] }, ROLE_WAIT = 180;
+export const noRole = (G, c) => !c.role && !isRebel(G, c.owner), NO_ROLE = '먼저 도시 역할을 정하세요'; // 역할이 없는 도시는 아무것도 만들지 못한다
 export const roleFx = (c, k) => !c.role ? 1 : c.role === k ? 1.2 : 0.9;
 
 // ---------- 반란 ----------
@@ -97,7 +98,7 @@ function eventTick(G, p, s, cs) {
 export function homeCommand(G, p, cmd) {
   const s = G.S[p]; if (cmd.t === 'event') return choose(G, p, cmd.yes === true); const c = G.cities.find(c => c.id === cmd.city); if (!c || c.owner !== p) return '내 도시가 아닙니다';
   if (cmd.t === 'soothe') { const why = sootheProblem(G, p, c); if (why) return why; s.gold -= sootheCost(G, p, c); c.soothed = G.tick; setMood(c, 0); recalc(G, c); return ''; }
-  if (cmd.t === 'role') { const r = cmd.role || ''; if (r && !Object.hasOwn(ROLES, r)) return '없는 역할입니다'; if (r === (c.role ?? '')) return '이미 그 역할입니다'; const left = Math.ceil(((c.roleAt ?? -1e9) + ROLE_WAIT * SEC - G.tick) / SEC); if (left > 0) return `${left}초 뒤에 역할을 바꿀 수 있습니다`; c.role = r; c.roleAt = G.tick; recalc(G, c); return ''; }
+  if (cmd.t === 'role') { const r = cmd.role || ''; if (!r) return '도시 역할은 비워 둘 수 없습니다'; if (!Object.hasOwn(ROLES, r)) return '없는 역할입니다'; if (r === c.role) return '이미 그 역할입니다'; const left = Math.ceil(((c.roleAt ?? -1e9) + ROLE_WAIT * SEC - G.tick) / SEC); if (left > 0) return `${left}초 뒤에 역할을 바꿀 수 있습니다`; c.role = r; c.roleAt = G.tick; recalc(G, c); return ''; }
   return '잘못된 명령입니다';
 }
 export function homeTick(G) { // 1초에 한 번
