@@ -21,11 +21,11 @@ function squads(list, wide = false) { // 이미 뭉쳐 있는 유닛을 먼저 �
     while (heaps.length) { const s = heaps.shift(), at = s[0].tile; while (s.length < max) { const near = heaps.filter(h => h.length < max).map(h => [distance(G.map, h[0].tile, at), h]).filter(x => x[0] <= 5).sort((a, b) => a[0] - b[0])[0]?.[1]; if (!near) break; s.push(near.shift()); if (!near.length) heaps.splice(heaps.indexOf(near), 1); } out.push(s); }
   } return out; };
 }
-function crowds(G, p, skip = []) { // 칸마다 서 있거나 그리로 가고 있는 우리 부대
+export function crowds(G, p, skip = []) { // 칸마다 서 있거나 그리로 가고 있는 우리 부대
   const no = new Set(skip), m = new Map(); for (const u of G.units) if (u.owner === p && !u.in && !u.board && soldier(u) && !no.has(u)) add(m, u.plan?.length ? u.plan.length > 1 ? u.plan.at(-2) : u.goal : u.path.length && !standing(G, u) ? u.goal : u.tile, u.kind, 1); return m;
 }
-const add = (m, t, kind, n) => { const o = m.get(t); if (!o) m.set(t, { kind, n }); else if (o.kind === kind) o.n += n; else o.kind = '*'; };
-const fits = (m, t, kind, n) => { const o = m.get(t); return !o || o.kind === kind && o.n + n <= packOf(kind); };
+export const add = (m, t, kind, n) => { const o = m.get(t); if (!o) m.set(t, { kind, n }); else if (o.kind === kind) o.n += n; else o.kind = '*'; };
+export const fits = (m, t, kind, n) => { const o = m.get(t); return !o || o.kind === kind && o.n + n <= packOf(kind); };
 function open(G, p, kind, t, m, n) { const f = G.fog[p][t]; return fits(m, t, kind, n) && (!f || canEnter(G, p, kind, t)) && !foreignCity(G, p, t) && !(f === 2 && hostileAt(G, p, t)) && G.cityAt.get(t)?.owner !== p; }
 const spotsNear = (G, p, kind, to, r, m, n) => { const dry = !UNITS[kind].dom && !isWater(G.map, to); return within(G.map, to, r).filter(t => open(G, p, kind, t, m, n) && !(dry && G.fog[p][t] && isWater(G.map, t))); };
 

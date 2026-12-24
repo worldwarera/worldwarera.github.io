@@ -6,6 +6,7 @@ import { UNITS } from './data.js';
 import { SEC, atWar, canEnter } from './sim.js';
 import { send, soldier, widen } from './squad.js';
 import { clash } from './war.js';
+import { joinFight } from './tactics.js';
 
 const GAP = 10, GROUP = 5, POSTS = 7; // 사이에 빈 땅이 이만큼까지면 전선으로 본다, 한 무리의 크기, 무리는 많아야 일곱
 export function frontOf(G, p, o) { // 상대 땅을 마주 보는 우리 땅의 맨 앞 칸들. 땅으로 이어지지 않으면 빈 목록
@@ -28,7 +29,7 @@ export function holdLine(G, p, all, c) { // 저마다 맡은 칸에 서 있다�
   if (!S.posts || G.tick >= (S.scan ?? 0)) { S.scan = G.tick + 6 * SEC; const line = frontOf(G, p, c.foe), n = Math.max(1, Math.min(POSTS, Math.round(l.length / GROUP))); if (!line.length) { S.posts = null; return; } if (!S.posts || S.posts.some(t => !line.includes(t)) || S.n !== n) { S.n = n; S.posts = spread(G, line, n); for (const u of l) u.post = -1; } }
   if (l.some(u => !S.posts.includes(u.post))) assign(G, p, l, S.posts);
   const near = t => Math.min(...S.posts.map(x => distance(map, x, t))), foes = []; for (const [t, x] of G.at) if (G.fog[p][t] === 2 && !G.cityAt.get(t) && near(t) <= (G.owner[t] === p ? 6 : 2) && x.some(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner))) foes.push(t);
-  const busy = new Set(); if (foes.length) { const by = new Map(); for (const u of l) { const t = foes.slice().sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0], d = distance(map, t, u.tile); if (d > 8) continue; busy.add(u); if (d > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { u.aim2 = t; by.set(t, [...(by.get(t) ?? []), u]); } } for (const [t, x] of by) send(G, x, t); }
+  const busy = foes.length ? joinFight(G, p, l.filter(u => foes.some(t => distance(map, t, u.tile) <= 8)), foes) : new Set();
   for (const t of S.posts) { const at = rear(G, p, t, c.foe), go = l.filter(u => u.post === t && !busy.has(u) && idle(u) && distance(map, u.tile, t) > 2); for (const [x, to] of [[go.filter(u => !back(u)), t], [go.filter(back), at]]) if (x.length) send(G, x, to); }
 }
 export function nextGoal(G, p, c, l, reach) { // 진격할 다음 도시: 갈 수 있는 곳 가운데 가까운 곳

@@ -8,6 +8,7 @@ import { neighbors, within, distance } from './hex.js';
 import { packOf } from './squad.js';
 import { techPlan } from './plan.js';
 import { drive } from './corps.js';
+import { joinFight } from './tactics.js';
 import { clash, foesOf, isRebel, landReach, mayPass, speechProblem, speechCost } from './war.js';
 import { EVENTS, ROLES, moodOf, sootheProblem, sootheCost } from './home.js';
 import { feastGold } from './religion.js';
@@ -48,6 +49,7 @@ function think(G, p, m) {
   produce(G, p, m, units, army, cities, do_);
 
   // 개량
+  if (every(G, m, 'thrift', 5) && s.gold < 15 && s.inc.gold < 0) { const u = army.filter(u => !u.in && G.tick - u.last > 10 * SEC).sort((a, b) => UNITS[a.kind].str - UNITS[b.kind].str)[0]; if (u) do_({ t: 'disband', unit: u.id }); } // 빚을 지면서 군대를 공짜로 거느리지 않는다
   if (every(G, m, 'upgrade', 6)) for (const u of army) if (!upgradeProblem(G, u) && s.gold > upgradeCost(u) + (war ? 0 : 40)) { do_({ t: 'upgrade', unit: u.id }); break; }
 
   // 위협: 우리 도시 근처의 적
@@ -65,7 +67,7 @@ function think(G, p, m) {
   }
   const trips = new Map(), go = (u, to) => { u.aim = to; trips.set(to, [...(trips.get(to) ?? []), u.id]); }, idle = u => !u.path.length && !u.plan?.length; // 같은 곳으로 가는 유닛은 한 번에 명령해서 부대로 뭉친다
   const ships = army.filter(u => UNITS[u.kind].dom === 'sea'), busy = front ? sail(G, p, m, front, field, ships, cities, go, idle, do_) : (m.sail = null, new Set()); for (const x of taxi(G, p, m, units, ships, cities, idle, do_)) busy.add(x); for (const x of merchant(G, p, m, ships, busy, idle, do_)) busy.add(x);
-  let paths = 0; const strikers = [];
+  let paths = 0; const strikers = [], watch = [];
   for (const u of units) {
     if (u.in || busy.has(u.id)) continue;
     if (u.kind === 'settler') { settle(G, p, m, u, cities, claimed, do_); continue; }
@@ -73,8 +75,7 @@ function think(G, p, m) {
     if (UNITS[u.kind].dom === 'sea') { if (paths < 40 && patrol(G, p, u, front, foes, cities, go, idle, do_)) paths++; continue; }
     if (u.kind === 'scout') { if (!u.path.length && paths++ < 6) { const to = frontier(G, p, u); if (to >= 0) do_({ t: 'move', unit: u.id, to }); else if (s.era >= 3) do_({ t: 'disband', unit: u.id }); } continue; }
     const home = u.guard !== undefined && cities.find(c => c.id === u.guard), foe = threat.filter(f => distance(map, f.tile, u.tile) <= (home ? 2 : 8) && walks(u, f.tile)).sort((a, b) => distance(map, a.tile, u.tile) - distance(map, b.tile, u.tile))[0];
-    if (foe && distance(map, foe.tile, u.tile) > (UNITS[u.kind].range ?? 1) && paths++ < 40) { if (u.aim !== foe.tile || idle(u)) go(u, foe.tile); continue; }
-    if (foe) continue;
+    if (foe) { watch.push(u); if (distance(map, foe.tile, u.tile) > 6 && idle(u) && paths++ < 40) go(u, foe.tile); continue; }
     if (home) { if (distance(map, u.tile, home.tile) > 2 && idle(u) && paths++ < 40) go(u, home.tile); continue; }
     if (front) {
       if (UNITS[u.kind].dom !== 'air' && walks(u, front.tile)) { strikers.push(u); continue; }
@@ -84,6 +85,7 @@ function think(G, p, m) {
     if (idle(u) && rng.next() < 0.03 && paths++ < 6) { const near = within(map, rng.pick(cities).tile, 3).filter(t => fog[t] && canEnter(G, p, u.kind, t) && (UNITS[u.kind].dom || !isWater(map, t)) && G.owner[t] === p && walks(u, t)); if (near.length) { const to = rng.pick(near); for (const x of field) if (x.tile === u.tile && x.kind === u.kind && idle(x)) go(x, to); } }
   }
   for (const [to, ids] of trips) do_({ t: 'move', units: ids, to });
+  if (watch.length) joinFight(G, p, watch.filter(u => threat.some(f => distance(map, f.tile, u.tile) <= 6)), [...new Set(threat.map(f => f.tile))]);
   if (strikers.length) drive(G, p, strikers, { order: strikers.length > 1 || m.drv.phase === 'storm' ? 'attack' : 'hold', target: front }, m.drv);
 }
 function homeland(G, p, m, cities, do_) { // 내정: 사건에 답하고, 불만인 도시를 달래고, 도시 역할을 정한다
@@ -170,7 +172,7 @@ function religion(G, p, m, units, cities, do_) {
 function produce(G, p, m, units, army, cities, do_) {
   const s = G.S[p], st = m.style, war = s.war.size > 0, count = k => units.filter(u => u.kind === k).length + cities.reduce((a, c) => a + c.queue.filter(q => q === 'u:' + k).length, 0);
   const queuedArmy = cities.reduce((a, c) => a + c.queue.filter(q => q[0] === 'u' && !['u:settler', 'u:scout'].includes(q)).length, 0), have = army.length + queuedArmy;
-  const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.gold > 2000 && s.inc.gold > 0 ? 0.6 : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.7 : 0) + (st.aim === 'conquest' ? 0.6 : 0) + ((m.arm ?? 0) > G.tick ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
+  const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.inc.gold > 0 ? Math.min(2, s.gold / 2500) : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.7 : 0) + (st.aim === 'conquest' ? 0.6 : 0) + ((m.arm ?? 0) > G.tick ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
     if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null; // 유닛 줄
     if ((have < cities.length || !wallOf(c) && !m.guards?.has(c.id) && !within(G.map, c.tile, 2).some(t => G.at.get(t)?.some(u => u.owner === p && UNITS[u.kind].str && u.kind !== 'scout'))) && can('u:warrior')) pick = bestUnit(G, c, st);

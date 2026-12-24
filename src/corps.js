@@ -6,6 +6,7 @@ import { UNITS, health, maxHp } from './data.js';
 import { SEC, LINES, atWar, broke, buildProblem, canEnter, citiesOf, fighter, findPath, has, hasResource, held, runs, say, upgradeCost, upgradeProblem } from './sim.js';
 import { send, soldier, widen } from './squad.js';
 import { clash, isRebel, mayPass, prepLeft } from './war.js';
+import { joinFight } from './tactics.js';
 import { frontOf, holdLine, nextGoal } from './front.js';
 import { cross, escort, release, shipKind, voyage, NEAR } from './fleet.js';
 
@@ -62,7 +63,7 @@ export function corpsCommand(G, p, cmd) {
 export function engage(G, a, b) { for (const [x, y] of [[a, b], [b, a]]) if (!G.S[x].war.has(y)) { G.S[x].war.add(y); G.S[x].since[y] = G.tick; delete G.S[x].prep[y]; } } // 반란군과는 선포 없이 바로 싸운다
 const chief = l => { const n = new Map(); for (const u of l) if (!u.in && !UNITS[u.kind].dom) n.set(u.tile, (n.get(u.tile) ?? 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0]?.[0]; }; // 가장 많은 유닛이 모인 칸
 export function roads(G, p, c) { // 군단이 걸어서 갈 수 있는지 한 번에 재 둔다. 칸을 물으면 { ok, by: 길을 막은 나라들 }, 바다로 나뉘었으면 null. 아직 모르는 땅은 이어졌다고 본다
-  const from = chief(troops(G, p, c.id)) ?? citiesOf(G, p)[0]?.tile; if (from === undefined) return () => null; const n = G.owner.length, cost = new Uint16Array(n).fill(65535), prev = new Int32Array(n).fill(-1), shut = G.nations.map((_, o) => !mayPass(G, p, o) && !atWar(G, p, o)); cost[from] = 0; let now = [from];
+  const from = chief(troops(G, p, c.id)) ?? citiesOf(G, p)[0]?.tile; if (from === undefined) return () => null; const n = G.owner.length, cost = new Uint16Array(n).fill(65535), prev = new Int32Array(n).fill(-1), lost = troops(G, p, c.id).some(u => u.lost), shut = G.nations.map((_, o) => !lost && !mayPass(G, p, o) && !atWar(G, p, o)); cost[from] = 0; let now = [from];
   for (let k = 0; now.length; k++) { const next = []; for (let i = 0; i < now.length; i++) { const t = now[i]; if (cost[t] !== k || G.cityAt.get(t) && G.cityAt.get(t).owner !== p && t !== from) continue; for (const x of neighbors(G.map, t)) { if (G.fog[p][x] && (isWater(G.map, x) || G.map.relief[x] === 2)) continue; const v = k + (G.fog[p][x] && G.owner[x] >= 0 && shut[G.owner[x]] ? 1 : 0); if (v < cost[x]) { cost[x] = v; prev[x] = t; (v === k ? now : next).push(x); } } } now = next; }
   return to => { if (cost[to] === 65535) return null; const by = new Set(); if (cost[to]) for (let t = to; t >= 0; t = prev[t]) if (G.fog[p][t] && G.owner[t] >= 0 && shut[G.owner[t]]) by.add(G.owner[t]); return { ok: !by.size, by: [...by] }; };
 }
@@ -90,10 +91,11 @@ function heal(G, p, list) { // 다친 유닛은 가까운 우리 도시로 물�
 export function drive(G, p, all, job, st) {
   const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); let ok = list; if (job.order !== 'attack') { const good = rested(list); ok = list.filter(u => good.has(u)); heal(G, p, list.filter(u => !good.has(u) && !touching(G, p, u))); if (!ok.length) return; } // 공격할 때는 다쳐도 물러나지 않고 끝까지 싸운다
   const foes = []; for (const [t, l] of G.at) if (G.fog[p][t] === 2) { const o = l.find(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner)); if (o && !G.cityAt.get(t)) foes.push(t); }
-  const near = (u, r) => foes.filter(t => distance(map, t, u.tile) <= r).sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0], chase = (l, r) => { const by = new Map(), rest = []; for (const u of l) { const t = near(u, r); if (t === undefined || UNITS[u.kind].siege && !UNITS[u.kind].range) rest.push(u); else if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { by.set(t, [...(by.get(t) ?? []), u]); u.aim2 = t; } } for (const [t, x] of by) send(G, x, t); return rest; };
+  const town = job.target && clash(G, p, job.target.owner) ? job.target.tile : -1, chase = (l, r) => { // 적 가까이 온 유닛들은 함께 싸울 자리를 맡고, 나머지는 하던 일을 한다
+    const F = [...foes, ...(town >= 0 && st.phase === 'storm' ? [town] : [])].filter(t => l.some(u => distance(map, t, u.tile) <= r)); if (!F.length) return l; const did = joinFight(G, p, l.filter(u => F.some(t => distance(map, t, u.tile) <= r + 3)), F); return l.filter(u => !did.has(u)); };
   if (job.order !== 'attack') { // AI가 모이는 동안: 우리 땅에 들어온 적을 쫓아내고, 없으면 가까운 도시 둘레에 선다
     const base = nearCity(G, p, ok[0].tile); if (!base) return; let rest = ok;
-    if (job.order === 'hold') { const inside = foes.filter(t => citiesOf(G, p).some(c => distance(map, c.tile, t) <= 3) && distance(map, t, base.tile) <= 12).sort((a, b) => distance(map, a, base.tile) - distance(map, b, base.tile))[0]; if (inside !== undefined) { const go = ok.filter(u => distance(map, u.tile, inside) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== inside || idle(u))); for (const u of go) u.aim2 = inside; if (go.length) send(G, go, inside); return; } }
+    if (job.order === 'hold') { const inside = foes.filter(t => citiesOf(G, p).some(c => distance(map, c.tile, t) <= 3) && distance(map, t, base.tile) <= 12).sort((a, b) => distance(map, a, base.tile) - distance(map, b, base.tile))[0]; if (inside !== undefined) { const did = joinFight(G, p, ok, foes.filter(t => distance(map, t, inside) <= 2)), go = ok.filter(u => !did.has(u) && idle(u) && distance(map, u.tile, inside) > (UNITS[u.kind].range ?? 1)); if (go.length) send(G, go, inside); return; } }
     rest = rest.filter(u => idle(u) && distance(map, u.tile, base.tile) > 3); if (rest.length) send(G, rest, base.tile); return;
   }
   const T = job.target, d = u => distance(map, u.tile, T.tile), wait = prepLeft(G, p, T.owner), home = job.rally ?? nearCity(G, p, T.tile)?.tile ?? ok[0].tile; st.at ??= G.tick; st.phase ??= 'gather'; const to = ph => { st.phase = ph; st.at = G.tick; };
@@ -104,13 +106,13 @@ export function drive(G, p, all, job, st) {
   }
   if (st.phase === 'march') { if (part(st.stage, 3) >= 0.75 || late > 70) to('storm'); else { const rest = chase(ok, 2), l = rest.filter(u => idle(u) && distance(map, u.tile, st.stage) > 3 && d(u) > 4); if (l.length) send(G, l, st.stage); return; } }
   if (wait) { to('gather'); return; }
-  const field = chase(ok, 2), far = field.filter(u => d(u) > 9 && distance(map, u.tile, home) <= 5), hold = far.length && far.length < Math.min(4, ok.length) && late < 400 ? new Set(far) : new Set(); // 뒤늦게 온 유닛은 몇 기 모여서 간다
+  const field = chase(ok, 4), far = field.filter(u => d(u) > 9 && distance(map, u.tile, home) <= 5), hold = far.length && far.length < Math.min(4, ok.length) && late < 400 ? new Set(far) : new Set(); // 뒤늦게 온 유닛은 몇 기 모여서 간다
   const l = field.filter(u => !hold.has(u) && d(u) > (UNITS[u.kind].range ?? 1) && idle(u)); if (l.length) send(G, l, T.tile);
 }
 function station(G, p, all, c) { // 대기: 놓아둔 자리를 지킨다. 그 둘레로 들어온 적과만 싸우고, 멀리 있는 유닛은 그 자리로 온다
   const { map } = G, l = all.filter(u => able(G, u)), at = c.spot; if (!l.length) return; widen(G, p, l); if (at < 0) return;
   const foes = []; for (const t of within(map, at, 3)) if (G.fog[p][t] === 2 && !G.cityAt.get(t) && G.at.get(t)?.some(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner))) foes.push(t);
-  if (foes.length) { const by = new Map(); for (const u of l) if (distance(map, u.tile, at) <= 6) { const t = foes.slice().sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0]; if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { u.aim2 = t; by.set(t, [...(by.get(t) ?? []), u]); } } for (const [t, x] of by) send(G, x, t); return; }
+  if (foes.length) { joinFight(G, p, l.filter(u => distance(map, u.tile, at) <= 6), foes); return; }
   const go = c.st.go; if (!go && G.tick < (c.st.next ?? 0)) return; c.st.go = false; c.st.next = G.tick + 3 * SEC; const id = landsOf(G), far = l.filter(u => (go || idle(u) && distance(map, u.tile, at) > 4) && (UNITS[u.kind].dom ? UNITS[u.kind].dom === 'air' || isWater(map, at) && !u.fleet : id[u.tile] === id[at])); if (far.length) send(G, far, at);
 }
 function renew(G, p) { // 금이 넉넉하면 군단의 낡은 유닛을 하나씩 새 유닛으로 바꾼다

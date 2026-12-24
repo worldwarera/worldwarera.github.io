@@ -48,7 +48,8 @@ export const UNITS = {
 export const KINDS = Object.keys(UNITS);
 export const maxHp = kind => UNITS[kind].hp, health = u => u.hp / UNITS[u.kind].hp; // health: 남은 체력의 비율 0~1
 export const might = kind => { const d = UNITS[kind]; return d.str ? d.str * Math.sqrt(d.hp / 100 * d.hit * 2 / d.rate) : 0; }; // 체력과 공격 속도까지 넣은 실제 세기
-export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 : 0; // 유지비: 비싼 유닛일수록 많이 든다
+const EASY = [0.35, 0.4, 0.5, 0.65, 0.8]; // 이른 시대의 유닛은 유지비가 이만큼만 든다
+export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 * (EASY[TECH[UNITS[kind].tech]?.era ?? 0] ?? 1) : 0; // 유지비: 비싼 유닛일수록 많이 든다
 export const statText = kind => { const d = UNITS[kind]; return `전투력 ${d.str}, 체력 ${d.hp}, ${d.rate}초마다 ${d.hit >= 1.3 ? '강하게 ' : d.hit <= 0.85 ? '약하게 ' : ''}공격${d.range ? `, 사거리 ${d.range}` : ''}`; };
 
 // 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어 단계(FORT), core 칸 없이 도시에 바로 지음
