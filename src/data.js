@@ -52,12 +52,12 @@ export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 :
 export const statText = kind => { const d = UNITS[kind]; return `전투력 ${d.str}, 체력 ${d.hp}, ${d.rate}초마다 ${d.hit >= 1.3 ? '강하게 ' : d.hit <= 0.85 ? '약하게 ' : ''}공격${d.range ? `, 사거리 ${d.range}` : ''}`; };
 
 // 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어 단계(FORT), core 칸 없이 도시에 바로 지음
-export const FORT = [{ str: 1, hp: 240, pow: 1, n: 1, range: 2 }, { str: 1.4, hp: 300, pow: 1.2, n: 2, range: 2 }, { str: 1.7, hp: 390, pow: 1.3, n: 3, range: 3 }]; // 도시의 방어: 그냥 도시, 성벽, 요새. str 힘의 배율(방어와 공격 모두), hp 내구, pow 공격 배율, n 한 번에 쏘는 적의 수, range 사거리
+export const FORT = [{ str: 1, hp: 240, pow: 1, n: 1, range: 2 }, { str: 1.25, hp: 280, pow: 1.2, n: 2, range: 2 }, { str: 1.5, hp: 350, pow: 1.3, n: 3, range: 3 }]; // 도시의 방어: 그냥 도시, 성벽, 요새. str 힘의 배율(방어와 공격 모두), hp 내구, pow 공격 배율, n 한 번에 쏘는 적의 수, range 사거리
 export const BUILDINGS = {
   granary: { name: '곡물 창고', cost: 34, tech: 'farming', food: 3, text: '식량 +3' },
   quarry: { name: '채석장', cost: 32, tech: 'stone', prod: 2, text: '생산 +2' },
   monument: { name: '기념비', cost: 26, tech: 'fire', cul: 2, text: '문화 +2' },
-  walls: { name: '성벽', cost: 50, tech: 'masonry', wall: 1, core: true, text: '도시 방어 +40%, 한 번에 적 2기를 공격. 시대가 올라도 함께 강해짐' },
+  walls: { name: '성벽', cost: 50, tech: 'masonry', wall: 1, core: true, text: '도시 방어 +25%, 한 번에 적 2기를 공격. 시대가 올라도 함께 강해짐' },
   library: { name: '도서관', cost: 50, tech: 'writing', sci: 2, sciP: 25, text: '과학 +2, +25%' },
   shrine: { name: '성소', cost: 24, tech: 'ritual', faith: 2, text: '신앙 +2' },
   temple: { name: '신전', cost: 46, tech: 'ritual', cul: 3, faith: 2, text: '문화 +3, 신앙 +2' },
@@ -73,7 +73,7 @@ export const BUILDINGS = {
   station: { name: '기차역', cost: 220, tech: 'steam', prod: 4, gold: 5, text: '생산 +4, 금 +5' },
   factory: { name: '공장', cost: 260, tech: 'industry', prod: 7, prodP: 40, text: '생산 +7, +40%' },
   hospital: { name: '병원', cost: 260, tech: 'medicine', cap: 9, food: 4, text: '최대 인구 +9, 식량 +4' },
-  bunker: { name: '요새', cost: 240, tech: 'massarmy', wall: 2, core: true, text: '도시 방어 +70%, 3칸 안의 적 3기를 한 번에 공격' },
+  bunker: { name: '요새', cost: 240, tech: 'massarmy', wall: 2, core: true, text: '도시 방어 +50%, 3칸 안의 적 3기를 한 번에 공격' },
   power: { name: '발전소', cost: 380, tech: 'electric', prod: 8, prodP: 40, text: '생산 +8, +40%' },
   museum: { name: '박물관', cost: 340, tech: 'ideology', cul: 14, culP: 30, text: '문화 +14, +30%' },
   lab: { name: '연구소', cost: 460, tech: 'computer', sci: 12, sciP: 50, text: '과학 +12, +50%' },

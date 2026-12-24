@@ -69,7 +69,7 @@ export function prayTick(G) { // 1초에 한 번
   G.S.forEach((s, p) => {
     if (!s.alive || G.bots?.has(p)) return; const a = prayOf(s); for (const x of G.units) if (x.base !== undefined && !x.fleet && x.owner === p && idle(x) && !cargo(G, x).length && !G.units.some(u => u.board === x.id)) { if (x.tile === x.base) x.base = undefined; else if ((x.wait = (x.wait ?? 0) + 1) > 15) { x.wait = 0; const to = x.base; x.base = undefined; order(G, x, to); } } else if (x.base !== undefined && x.owner === p) x.wait = 0; // 빌린 배는 있던 자리로 돌려보낸다
     if (a.way === 'hand') return; const r = faithOf(G, p); if (r < 0) return; const goals = goalsOf(G, p), monks = G.units.filter(u => u.owner === p && u.kind === 'missionary' && !u.hand && u.r === r), busy = new Map(); for (const u of G.units) if (u.owner === p && u.mission) busy.set(u.mission, (busy.get(u.mission) ?? 0) + 1);
-    const ships = monks.length && has(G, p, 'sailing') ? G.units.filter(u => u.owner === p && UNITS[u.kind].hold && idle(u) && !u.fleet && !G.S[p].corps.some(c => c.id === u.corps && (c.order === 'attack' || c.sail)) && room(G, u) > 0 && !cargo(G, u).some(x => x.kind !== 'missionary') && health(u) > 0.4 && G.tick - (u.led ?? -1e9) > LED) : [];
+    const ships = monks.length && has(G, p, 'sailing') ? G.units.filter(u => u.owner === p && UNITS[u.kind].hold && idle(u) && !u.fleet && !G.S[p].corps.some(c => c.id === u.corps && (c.order === 'attack' || c.push || c.sail)) && room(G, u) > 0 && !cargo(G, u).some(x => x.kind !== 'missionary') && health(u) > 0.4 && G.tick - (u.led ?? -1e9) > LED) : [];
     for (const u of monks) if ((G.tick / SEC + u.id) % 2 < 1) guide(G, p, r, u, goals, busy, ships); if (a.use !== 'preach' || goals.length) spend(G, p, r, a, goals, monks);
   });
 }

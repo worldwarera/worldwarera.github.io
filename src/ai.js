@@ -84,7 +84,7 @@ function think(G, p, m) {
     if (idle(u) && rng.next() < 0.03 && paths++ < 6) { const near = within(map, rng.pick(cities).tile, 3).filter(t => fog[t] && canEnter(G, p, u.kind, t) && (UNITS[u.kind].dom || !isWater(map, t)) && G.owner[t] === p && walks(u, t)); if (near.length) { const to = rng.pick(near); for (const x of field) if (x.tile === u.tile && x.kind === u.kind && idle(x)) go(x, to); } }
   }
   for (const [to, ids] of trips) do_({ t: 'move', units: ids, to });
-  if (strikers.length) drive(G, p, strikers, { order: strikers.length > 1 || m.drv.phase === 'storm' ? 'attack' : 'hold', target: front, siege: false }, m.drv);
+  if (strikers.length) drive(G, p, strikers, { order: strikers.length > 1 || m.drv.phase === 'storm' ? 'attack' : 'hold', target: front }, m.drv);
 }
 function homeland(G, p, m, cities, do_) { // 내정: 사건에 답하고, 불만인 도시를 달래고, 도시 역할을 정한다
   const s = G.S[p], st = m.style, war = foesOf(G, p).length; if (s.ev && G.tick - s.ev.at > (3 + s.ev.at % 5) * m.lv.slow * SEC) { const E = EVENTS[s.ev.id], rich = !s.ev.cost || s.gold > s.ev.cost * 1.3; if (!do_({ t: 'event', yes: rich && G.rng.next() < E.ai })) do_({ t: 'event', yes: false }); }

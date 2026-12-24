@@ -35,7 +35,7 @@ const docks = (G, p, port, side) => { const id = landsOf(G); return within(G.map
 export const release = (G, id) => { for (const s of G.units) if (s.fleet === id) s.fleet = 0; }; // 빌린 배를 돌려준다
 function claim(G, p, c, need, port) { // 쉬는 배를 빌린다. 우리 군단의 배, 가까운 배부터
   const all = G.units.filter(u => u.owner === p && UNITS[u.kind].hold), mine = all.filter(u => u.fleet === c.id); let cap = mine.reduce((n, s) => n + room(G, s), 0);
-  const busy = s => s.corps && s.corps !== c.id && G.S[p].corps.some(x => x.id === s.corps && (x.order === 'attack' || x.sail));
+  const busy = s => s.corps && s.corps !== c.id && G.S[p].corps.some(x => x.id === s.corps && (x.order === 'attack' || x.push || x.sail));
   for (const s of all.filter(s => !s.fleet && !busy(s) && still(s) && health(s) > 0.4 && !cargo(G, s).length && !G.units.some(u => u.board === s.id) && G.tick - (s.led ?? -1e9) > LED && !(s.far > G.tick)).sort((a, b) => (b.corps === c.id) - (a.corps === c.id) || distance(G.map, a.tile, port) - distance(G.map, b.tile, port))) {
     if (cap >= need) break; const from = s.tile; if (from !== port && !order(G, s, port)) { s.far = G.tick + 30 * SEC; continue; } s.fleet = c.id; if (s.corps !== c.id) s.base ??= from; mine.push(s); cap += room(G, s);
   } return mine;

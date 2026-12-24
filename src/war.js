@@ -36,7 +36,7 @@ export function evict(G) { // 통행 허락이 끝났거나 땅 주인이 바뀌
 
 // ---------- 타일 경계의 전투 ----------
 // 근접 유닛은 맞닿은 경계에서, 사거리가 있는 유닛은 뒤 칸에서 앞줄 너머로 싸운다. 앞 칸의 체력이 정한 만큼 떨어지면 전멸하기 전에 한 칸 물러난다
-export const FALL = 0.3, REST = 12, FLANK = 0.15; // 기본 후퇴 기준, 물러난 뒤 싸우지 못하는 시간(초), 옆에서 돕는 부대 하나마다 오르는 공격
+export const FALL = 0.3, REST = 12, FLANK = 0.15; // 후퇴 기준, 물러난 뒤 싸우지 못하는 시간(초), 옆에서 돕는 부대 하나마다 오르는 공격
 export const openSides = (G, t) => neighbors(G.map, t).filter(n => !isWater(G.map, n) && G.map.relief[n] !== 2).length;
 export const narrow = (G, t) => openSides(G, t) <= 3; // 좁은 길목
 const line = u => soldier(u) && !UNITS[u.kind].dom && u.hp > 0 && !u.in;
@@ -45,7 +45,6 @@ export function flankers(G, p, t) { // t를 함께 치고 있는 p쪽 근접 부
 }
 const atWarWith = (G, a, p, t) => (G.S[p].ally.has(a) || G.S[a].lord === p || G.S[p].lord === a) && (G.at.get(t)?.some(u => clash(G, a, u.owner)) || G.cityAt.get(t) && clash(G, a, G.cityAt.get(t).owner));
 export const flankBonus = (G, p, t) => narrow(G, t) ? 0 : FLANK * Math.min(2, Math.max(0, flankers(G, p, t) - 1));
-export const fallAt = (G, u) => { const c = u.corps && !u.hand && G.S[u.owner].corps.find(c => c.id === u.corps); return c ? c.fall : FALL; };
 function backTile(G, p, kind, n, tile, foes) { // 적에게서 멀어지는 옆 칸. 없으면 -1
   const near = t => Math.min(9, ...foes.map(f => distance(G.map, f, t))), home = citiesOf(G, p).map(c => c.tile), far = t => Math.min(60, ...home.map(h => distance(G.map, h, t)));
   return neighbors(G.map, tile).filter(t => { if (!canEnter(G, p, kind, t) || foreignCity(G, p, t) || !mayPass(G, p, G.owner[t]) || near(t) < 2) return false; const l = (G.at.get(t) ?? []).filter(line); return !G.cityAt.get(t) && l.every(u => u.owner === p && u.kind === kind) && l.length + n <= packOf(kind); })
@@ -55,7 +54,7 @@ export function retreats(G) { // 0.25초에 한 번: 싸우는 칸마다 남은 
   const seen = G.lines ??= new Map(), by = new Map(); for (const u of G.units) if (line(u) && G.tick - u.hit < 3 * SEC && !(u.rout > G.tick && u.path.length)) { const k = u.owner + '/' + u.tile; const l = by.get(k); if (l) l.push(u); else by.set(k, [u]); }
   for (const [k, l] of by) {
     const e = seen.get(k), full = l.reduce((a, u) => a + UNITS[u.kind].hp, 0), now = l.reduce((a, u) => a + u.hp, 0); if (!e || G.tick - e.at > 8 * SEC) { seen.set(k, { base: full, at: G.tick }); if (e || now / full > 0.5) continue; } const x = seen.get(k); x.at = G.tick; x.base = Math.max(x.base, full);
-    const u = l[0], p = u.owner; if (now / x.base >= fallAt(G, u) || G.cityAt.get(u.tile)?.owner === p) continue; const foes = []; for (const t of within(G.map, u.tile, 2)) if (G.at.get(t)?.some(o => line(o) && clash(G, p, o.owner) && !(o.rout > G.tick)) || t !== u.tile && G.cityAt.get(t) && clash(G, p, G.cityAt.get(t).owner) && !G.cityAt.get(t).broke) foes.push(t); if (!foes.length) continue;
+    const u = l[0], p = u.owner; if (now / x.base >= FALL || G.cityAt.get(u.tile)?.owner === p) continue; const foes = []; for (const t of within(G.map, u.tile, 2)) if (G.at.get(t)?.some(o => line(o) && clash(G, p, o.owner) && !(o.rout > G.tick)) || t !== u.tile && G.cityAt.get(t) && clash(G, p, G.cityAt.get(t).owner) && !G.cityAt.get(t).broke) foes.push(t); if (!foes.length) continue;
     const close = foes.filter(t => distance(G.map, t, u.tile) === 1), to = backTile(G, p, u.kind, l.length, u.tile, close.length ? close : foes); if (to < 0) { if (neighbors(G.map, u.tile).some(t => canEnter(G, p, u.kind, t) && mayPass(G, p, G.owner[t]) && !foreignCity(G, p, t) && !(G.at.get(t) ?? []).some(o => clash(G, p, o.owner)) && G.at.get(t)?.length)) continue; for (const o of l) o.corner = G.tick + 3 * SEC; continue; }
     const g = Math.min(...l.map(o => o.id)), first = !(u.rout > G.tick); for (const o of l) Object.assign(o, { path: [to], goal: to, progress: 0, plan: null, g: l.length > 1 ? g : 0, rout: G.tick + REST * SEC, halt: undefined }); seen.set(p + '/' + to, { base: x.base, at: G.tick }); seen.delete(k);
     if (first) { sway(G, p, -0.6); const who = G.at.get(close[0] ?? foes[0])?.find(o => clash(G, p, o.owner))?.owner ?? G.cityAt.get(close[0] ?? foes[0])?.owner; if (who !== undefined) { sway(G, who, 0.6); G.tally && (G.tally.falls = (G.tally.falls ?? 0) + 1); } }
