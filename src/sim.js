@@ -4,7 +4,7 @@ import { generateMap, isWater, edgeKey, tileYield, SIZES, TYPES, RESOURCES, T, s
 import { makeNations, makeCityName, dress } from './names.js';
 import { neighbors, within, distance } from './hex.js';
 import { beside, send, gate, squadTick, settle, split } from './squad.js';
-import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, FORT, PROJECTS, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
+import { keep, maxHp, health, might, UNITS, KINDS, BUILDINGS, FORT, PROJECTS, SPACE_NEED, GOVS, POLICIES, TECHS, TECH, TECH_COST, ERA_NEED, ERAS, BELIEFS, CULTURE_GOAL, SPEEDS, LEVELS } from './data.js';
 import { diplomacyCommand, diplomacyTick, passCommand, declare, taxOf, burden, subjectsOf, setFree } from './diplomacy.js';
 import { clash, prepLeft, closed, mayPass, evict, findLost, battles, flankBonus, sway, tierOf, supportTick, speech, isRebel, guarded as fenced } from './war.js';
 import { corpsCommand, corpsTick, engage } from './corps.js';
@@ -133,7 +133,7 @@ export function buildProblem(G, c, key, p = c.owner) {
   if (!has(G, p, def.tech)) return `${TECH[def.tech].name} 기술이 필요합니다`;
   if (t === 'u') { if (held(G, c)) return HELD; if (!hasResource(G, p, def.res)) return `${RESOURCES.find(r => r?.key === def.res).name} 자원이 없습니다. 영토에 넣거나 외교로 빌려 오세요`; if (def.dom === 'sea' && !portOk(G, c)) return '바닷가 도시나 항구가 있는 도시에서만 만들 수 있습니다'; if (id === 'settler' && c.pop - c.queue.filter(q => q === key).length < 2) return c.queue.includes(key) ? '인구가 더 늘어야 또 예약할 수 있습니다' : '인구가 2 이상이어야 합니다'; }
   if (t === 'b') { if (c.b.includes(id) || c.bq.includes(key)) return '이미 있습니다'; if (def.coast && !seaOf(G, c).length) return '도시 영토 안에 바다가 있어야 합니다'; if (!def.core && !sitesOf(G, c, id).length) return def.coast ? '영토 안에 땅과 맞닿은 빈 바다 칸이 없습니다' : '영토 안에 빈 칸이 없습니다. 인구를 늘려 땅을 넓히거나 다른 건물을 없애세요'; }
-  if (t === 'p') { if (TECHS.some(x => x.era === ERAS.length - 1 && !s.techs.has(x.id))) return '현대 기술을 모두 연구해야 합니다'; if (s.project !== def.step) return s.project > def.step ? '이미 끝낸 계획입니다' : '앞 단계를 먼저 끝내야 합니다'; if (G.cities.some(o => o.owner === p && o.bq.includes(key))) return '이미 진행 중입니다'; }
+  if (t === 'p') { if (TECHS.filter(x => x.era === ERAS.length - 1 && s.techs.has(x.id)).length < SPACE_NEED) return `현대 기술 ${SPACE_NEED}개를 연구해야 합니다`; if (s.project !== def.step) return s.project > def.step ? '이미 끝낸 계획입니다' : '앞 단계를 먼저 끝내야 합니다'; if (G.cities.some(o => o.owner === p && o.bq.includes(key))) return '이미 진행 중입니다'; }
   return '';
 }
 export const buyCost = (G, c, l = LINES.u) => c[l.q].length ? Math.ceil(Math.max(0, itemCost(G, c.owner, c[l.q][0]) - c[l.p]) * 3 + 15) : 0;
@@ -408,7 +408,7 @@ function capture(G, u, c) {
   if (!isRebel(G, from) && !citiesOf(G, from).length) fall(G, from, p);
 }
 export const realCount = G => G.nations.reduce((n, x) => n + (x.rebel === undefined), 0); // 반란군을 뺀 국가의 수
-export const capNeed = G => Math.floor((realCount(G) - (G.razed ?? 0)) * 0.6) + 1; // 정복 승리에 필요한 수도의 수. 사라진 수도는 빼고 센다
+export const capNeed = G => Math.max(2, Math.ceil((realCount(G) - (G.razed ?? 0)) / 2)); // 정복 승리에 필요한 수도의 수: 전체의 절반. 사라진 수도는 빼고 센다
 // 항복: 전쟁 중이면 도시마다 가장 가까운 적국이, 종주국이 있으면 종주국이 갖는다. 둘 다 없으면 도시가 사라지고 빈 땅이 된다
 function giveUp(G, p) {
   const s = G.S[p], foes = [...s.war].filter(o => !isRebel(G, o) && citiesOf(G, o).length), lord = s.lord; s.quit = true; sayAll(G, `${G.nations[p].full} 항복`); for (const u of G.units.filter(u => u.owner === p)) kill(G, u);

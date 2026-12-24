@@ -1,7 +1,7 @@
 // 화면 글자와 단추를 만드는 함수들. 상태를 읽어 HTML 글만 돌려준다.
 // data-do = 게임 명령(JSON), data-ui = 화면 동작, data-arm = 두 번 눌러야 실행
 import { moodHtml, corpsTags, riotLeft, rolePick } from './warui.js'; import { noRole } from './home.js';
-import { keep, statText, maxHp, health, ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, FAITH_HOLD, fxText, unlockList } from './data.js';
+import { keep, statText, maxHp, health, ERAS, ERA_NEED, TECHS, TECH, UNITS, BUILDINGS, PROJECTS, SPACE_NEED, GOVS, POLICIES, POLICY_KINDS, WIN, CULTURE_GOAL, FAITH_HOLD, fxText, unlockList } from './data.js';
 import { LINES, lineOf, resting, isCap, capLost, moveProblem, MOVE_TIME, MOVE_WAIT, runs, worksOf, held, cityKeep, buildKeep, cargo, room, rider, citiesOf, fighter, byHand, broke, techProblem, techCost, eraProgress, polProblem, itemOf, itemCost, itemRate, buildProblem, buyCost, popCap, foodNeed, cityMax, cityStr, cityFire, guardFree, foundProblem, upgradeProblem, upgradeCost, tradeSlots, upkeep, power, score, atWar, has, hasResource, RATE, SEC, MAX_QUEUE, capNeed, heldLeft } from './sim.js';
 import { distance } from './hex.js';
 import { packOf, soldier, halves } from './squad.js';
@@ -59,8 +59,8 @@ export function victoryHtml(G, me) {
   const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => new Set(G.cities.filter(c => c.capital && (c.owner === i || (G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')) && (i === me || G.known[me].has(c.id))).map(c => c.home)).size, need = capNeed(G);
   const list = (val, max, text) => met.map(n => [n, val(n.id)]).sort((a, b) => b[1] - a[1]).filter(([n], i) => i < 3 || n.id === me).map(([n, v]) => `<div class="rank ${n.id === me ? 'me' : ''}">${flagSvg(n)}<span>${n.name}</span><small>${text(v)}</small>${bar(v / max)}</div>`).join('');
   return `<p class="lead">네 가지 중 하나만 먼저 이루면 이깁니다.</p><div class="wins">
-  <section><h3>${WIN.conquest}</h3><p>수도 ${need}곳을 차지하거나(식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
-  <section><h3>${WIN.science}</h3><p>현대 기술을 모두 연구한 뒤 도시에서 인공위성, 달 착륙, 우주 이민선을 차례로 완성합니다.</p>${list(i => G.S[i].project, 3, v => `${v}/3단계`)}</section>
+  <section><h3>${WIN.conquest}</h3><p>모든 수도의 절반인 ${need}곳을 차지하거나(우리 수도와 식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
+  <section><h3>${WIN.science}</h3><p>현대 기술 ${SPACE_NEED}개를 연구한 뒤 도시에서 인공위성, 달 착륙, 우주 이민선을 차례로 완성합니다.</p>${list(i => G.S[i].project, 3, v => `${v}/3단계`)}</section>
   <section><h3>${WIN.culture}</h3><p>문화 ${n0(CULTURE_GOAL)}을 모으고 다른 모든 국가보다 15% 앞섭니다.</p>${list(i => G.S[i].cul, CULTURE_GOAL, n0)}</section>
   <section><h3>${WIN.religion}</h3><p>우리가 만든 종교를 ${winNeed(G)}개국이 ${FAITH_HOLD}초 동안 믿게 합니다. 도시 3분의 2 이상이 믿는 국가만 셉니다. 종교 화면에서 전도 방침을 정하면 선교사가 알아서 전도합니다.</p>${G.relWin ? `<p><b>${G.religions[G.relWin.r].name}: ${clock((G.relWin.end - G.tick) / SEC)} 뒤 승리</b></p>` : ''}${G.religions.slice().sort((a, b) => b.n - a.n || b.c - a.c).filter((r, i) => i < 3 || r.p === me).map(r => `<div class="rank ${r.p === me ? 'me' : ''}"><span class="sm">${r.icon}</span><span>${r.name}<small class="by">창시국 ${flagSvg(G.nations[r.p])}<b>${founder(G, me, r)}</b></small></span><small>${r.n}/${winNeed(G)}개국</small>${bar(r.n / winNeed(G))}</div>`).join('') || '<p>아직 만들어진 종교가 없습니다.</p>'}</section></div>`;
 }

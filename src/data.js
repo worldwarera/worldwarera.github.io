@@ -81,9 +81,10 @@ export const BUILDINGS = {
   reactor: { name: '원자력 발전소', cost: 520, tech: 'nuclear', prod: 14, prodP: 40, text: '생산 +14, +40%' },
   broadcast: { name: '방송국', cost: 460, tech: 'massmedia', cul: 22, culP: 40, text: '문화 +22, +40%' },
 };
-// 과학 승리 계획: 현대 기술을 모두 연구한 뒤 차례로 완성한다
+// 과학 승리 계획: 현대 기술 5개 가운데 4개를 연구한 뒤 차례로 완성한다
+export const SPACE_NEED = 4;
 export const PROJECTS = {
-  satellite: { name: '인공위성 발사', cost: 900, step: 0 }, moon: { name: '달 착륙', cost: 1300, step: 1 }, colony: { name: '우주 이민선', cost: 1800, step: 2 },
+  satellite: { name: '인공위성 발사', cost: 720, step: 0 }, moon: { name: '달 착륙', cost: 1040, step: 1 }, colony: { name: '우주 이민선', cost: 1440, step: 2 },
 };
 
 // 정치 제도와 정책의 효과: 값은 비율(0.1 = +10%). atk 전투력, growth 인구 증가, upkeep 유지비, settler 개척자 비용, build 건물 생산, army 유닛 생산, wall 도시 방어, rel 다른 국가의 호감

@@ -608,3 +608,8 @@ test('반란군은 전쟁 상대라 군단으로 공격할 수 있고, 반란군
     assert.equal(C(taken ? { order: 'quell' } : { order: 'attack', target: c.id }), ''); assert.equal(k.order, 'quell'); assert.match(legionsHtml(G, 0, 0), /공격/); for (let i = 0; i < 180 && rebelsOf(G, 0) >= 0; i++) run(G, 1); assert.ok(rebelsOf(G, 0) < 0); assert.equal(c.owner, 0); run(G, 2); assert.equal(k.order, 'stay');
   }
 });
+test('정복 승리는 수도 절반, 과학 승리는 현대 기술 4개와 우주 계획 세 가지면 된다', () => {
+  let G = world('half'); const n = G.nations.length; assert.equal(capNeed(G), n / 2); G.cities.forEach((c, i) => { if (i && i < n / 2 - 1) c.owner = 0; }); run(G, 2); assert.ok(!G.over); G.cities[n / 2 - 1].owner = 0; run(G, 2); assert.deepEqual(G.over, { p: 0, how: 'conquest' });
+  G = world('space'); const s = G.S[0], c = G.cities[0], last = TECHS.filter(t => t.era === 7); grant(G, 0, 7); for (const t of last.slice(0, 3)) s.techs.add(t.id); assert.match(buildProblem(G, c, 'p:satellite'), /4개/); s.techs.add(last[3].id);
+  for (const k of ['satellite', 'moon', 'colony']) { assert.equal(buildProblem(G, c, 'p:' + k), ''); assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'p:' + k }), ''); for (let i = 0; i < 20 && c.bq.length; i++) { c.bp = 1e6; run(G, 1); } } assert.deepEqual(G.over, { p: 0, how: 'science' });
+});
