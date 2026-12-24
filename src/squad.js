@@ -11,10 +11,11 @@ export const garrison = (G, p) => 4 + G.S[p].era; // 도시 하나에 머물 수
 export const inCity = (G, c) => G.units.filter(u => !u.in && u.owner === c.owner && u.tile === c.tile && soldier(u)).length;
 const standing = (G, u) => !u.path.length || G.tick - (u.halt ?? -99) < 3;
 
-function squads(list) { // 이미 뭉쳐 있는 유닛을 먼저 살리고, 가까운 같은 종류로 빈자리를 채운다
+export const WIDE = 4; // 스스로 싸우는 부대는 한 칸에 이만큼씩만 서서 여러 칸으로 넓게 싸운다
+function squads(list, wide = false) { // 이미 뭉쳐 있는 유닛을 먼저 살리고, 가까운 같은 종류로 빈자리를 채운다
   const out = [], kinds = new Map(); for (const u of list) kinds.set(u.kind, [...(kinds.get(u.kind) ?? []), u]);
   return G => { for (const [kind, all] of kinds) {
-    const max = packOf(kind), tiles = new Map(); for (const u of all) tiles.set(u.tile, [...(tiles.get(u.tile) ?? []), u]); const heaps = [...tiles.values()].flatMap(l => { const r = []; for (let i = 0; i < l.length; i += max) r.push(l.slice(i, i + max)); return r; }).sort((a, b) => b.length - a.length || a[0].id - b[0].id);
+    const max = wide && !UNITS[kind].dom ? Math.min(WIDE, packOf(kind)) : packOf(kind), tiles = new Map(); for (const u of all) tiles.set(u.tile, [...(tiles.get(u.tile) ?? []), u]); const heaps = [...tiles.values()].flatMap(l => { const r = []; for (let i = 0; i < l.length; i += max) r.push(l.slice(i, i + max)); return r; }).sort((a, b) => b.length - a.length || a[0].id - b[0].id);
     while (heaps.length) { const s = heaps.shift(), at = s[0].tile; while (s.length < max) { const near = heaps.filter(h => h.length < max).map(h => [distance(G.map, h[0].tile, at), h]).filter(x => x[0] <= 5).sort((a, b) => a[0] - b[0])[0]?.[1]; if (!near) break; s.push(near.shift()); if (!near.length) heaps.splice(heaps.indexOf(near), 1); } out.push(s); }
   } return out; };
 }
@@ -33,13 +34,13 @@ function march(G, squad, plan) { // 흩어져 있으면 먼저 한 칸에 모인
 export function send(G, list, to) { // 부대로 나눠 저마다 다른 칸으로 보낸다. 적을 노리면 둘레에 자리를 잡고 싸운다
   const p = list[0].owner, { map } = G, foe = (G.fog[p][to] === 2 || G.known[p].has(G.cityAt.get(to)?.id)) && hostileAt(G, p, to), home = G.cityAt.get(to)?.owner === p; let ok = 0;
   const army = list.filter(soldier); for (const u of list) if (!soldier(u) && order(G, u, to)) ok++; if (!army.length) return ok;
-  const m = crowds(G, p, army), far = s => distance(map, s[0].tile, to), all = squads(army)(G).sort((a, b) => far(a) - far(b)); let seats = home ? garrison(G, p) - G.units.filter(u => u.owner === p && !u.in && soldier(u) && !army.includes(u) && (u.path.length ? u.goal : u.tile) === to).length : 0;
+  const m = crowds(G, p, army), far = s => distance(map, s[0].tile, to), wide = !!foe && army.every(u => u.corps ? !u.hand : G.bots?.has(p) || G.nations[p].rebel !== undefined), all = squads(army, wide)(G).sort((a, b) => far(a) - far(b)); let seats = home ? garrison(G, p) - G.units.filter(u => u.owner === p && !u.in && soldier(u) && !army.includes(u) && (u.path.length ? u.goal : u.tile) === to).length : 0;
   for (let s of all) {
     const kind = s[0].kind, d = UNITS[kind], n = s.length, spread = Math.max(...s.map(u => distance(map, u.tile, s[0].tile))); let meet = [];
     if (spread) { const best = s.map(u => u.tile).sort((a, b) => Math.max(...s.map(u => distance(map, u.tile, a))) - Math.max(...s.map(u => distance(map, u.tile, b))) || distance(map, a, to) - distance(map, b, to))[0]; if (distance(map, best, to) > spread) meet = [best]; }
     if (home) { if (d.dom !== 'sea' && seats > 0) { const inn = s.slice(0, seats); seats -= inn.length; ok += march(G, inn, inn.length === n ? [...meet, to] : [to]); s = s.slice(inn.length); if (!s.length) continue; } }
     if (foe) {
-      const r = d.range ?? 1, here = s[0].tile, wet = t => !d.dom && G.fog[p][t] && isWater(map, t) ? 4 : 0, spots = within(map, to, r).filter(t => t !== to && open(G, p, kind, t, m, n)).sort((a, b) => distance(map, a, here) + wet(a) - distance(map, b, here) - wet(b) || distance(map, b, to) - distance(map, a, to));
+      const r = d.range ?? 1, here = s[0].tile, wet = t => !d.dom && G.fog[p][t] && isWater(map, t) ? 4 : 0, spots = within(map, to, r).filter(t => t !== to && open(G, p, kind, t, m, n)).sort((a, b) => distance(map, a, here) + wet(a) - distance(map, b, here) - wet(b) || distance(map, b, to) - distance(map, a, to)); if (wide) spots.sort((a, b) => m.has(a) - m.has(b)); // 빈 칸부터 채워 앞줄을 넓힌다
       let sent = 0; for (const t of spots.slice(0, 8)) if ((sent = march(G, s, [...meet, t, ...(d.range || d.dom ? [] : [to])])) && s.some(u => (u.plan?.at(d.range || d.dom ? -1 : -2) ?? u.goal) === t || u.tile === t)) { add(m, t, kind, n); break; } else sent = 0;
       if (!sent && !d.dom) for (const t of spotsNear(G, p, kind, to, 4, m, n).slice(0, 6)) if (t === here || (sent = march(G, s, [...meet, t]))) { add(m, t, kind, n); sent ||= 1; break; } // 둘레가 꽉 찼으면 뒤 칸에서 차례를 기다린다
       if (!sent && d.dom !== 'sea') sent = march(G, s, [...meet, to]); ok += sent; continue;
@@ -55,11 +56,16 @@ export function split(G, list) {
   for (const s of by.values()) { const { kind, tile, owner: p } = s[0], m = crowds(G, p, s), near = spotsNear(G, p, kind, tile, 3, m, s.length).filter(t => t !== tile).sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile) || !!m.get(a) - !!m.get(b)); for (const u of s) { u.mission = 0; u.hunt = 0; } for (const t of near.slice(0, 12)) { const n = march(G, s, [t]); if (n) { ok += n; break; } } }
   return ok ? '' : '옆에 나눠 설 빈 칸이 없습니다';
 }
+export function widen(G, p, list) { // 한 칸에 뭉쳐 싸우는 부대에서 뒤에 있는 유닛을 옆의 빈 칸으로 보내 앞줄을 넓힌다
+  const by = new Map(); for (const u of list) if (soldier(u) && !u.in && !UNITS[u.kind].dom && !u.path.length && !(u.rout > G.tick)) { const k = u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); }
+  for (const s of by.values()) { if (s.length <= WIDE || G.cityAt.get(s[0].tile)?.owner === p) continue; const { kind, tile } = s[0], r = UNITS[kind].range ?? 1, foes = within(G.map, tile, r).filter(t => t !== tile && G.fog[p][t] === 2 && hostileAt(G, p, t)); if (!foes.length) continue;
+    const go = s.sort((a, b) => a.id - b.id).slice(WIDE).slice(0, WIDE), m = crowds(G, p, go), t = within(G.map, tile, 2).filter(t => !m.has(t) && open(G, p, kind, t, m, go.length) && !isWater(G.map, t) && foes.some(f => distance(G.map, f, t) <= r)).sort((a, b) => distance(G.map, a, tile) - distance(G.map, b, tile))[0]; if (t !== undefined && march(G, go, [t])) for (const u of go) u.wide = G.tick; }
+}
 const mates = (G, u) => u.g ? G.units.filter(x => x.g === u.g && x.tile === u.tile && !x.in && x.goal === u.goal) : [u];
-function jam(G, u, next) { // 앞 부대가 아직 비켜 주지 않은 칸에는 들어가지 않고 한 줄로 기다린다. 서로 마주 보면 엇갈려 지나가고, 너무 오래 막히면 그냥 지나간다
-  if (G.cityAt.get(next)?.owner === u.owner) return false; const all = new Set([...(G.at.get(next) ?? []), ...(G.into.get(next) ?? [])]); if (!all.size) return false; let n = 0, mixed = false;
-  for (const x of all) if (x.owner === u.owner && x !== u && !x.in && x.path.length && soldier(x) && !(u.g && x.g === u.g) && (x.tile === next ? x.progress < 0.3 && x.path[0] !== u.tile : x.progress > 0 && x.path[0] === next)) { n++; if (x.kind !== u.kind) mixed = true; }
-  if (!n || !mixed && n + mates(G, u).length <= packOf(u.kind)) return false; if (G.tick - (u.seen ?? -99) > 5) u.stuck = G.tick; u.seen = G.tick; return G.tick - u.stuck < 15 * SEC;
+function jam(G, u, next) { // 앞 부대가 아직 비켜 주지 않은 칸에는 들어가지 않고 한 줄로 기다린다. 같은 종류가 줄지어 갈 때만 그렇고, 서 있는 부대나 다른 종류는 그냥 지나간다
+  if (G.cityAt.get(next)?.owner === u.owner) return false; const all = new Set([...(G.at.get(next) ?? []), ...(G.into.get(next) ?? [])]); if (!all.size) return false; let n = 0;
+  for (const x of all) if (x.owner === u.owner && x !== u && x.kind === u.kind && !x.in && x.path.length && soldier(x) && !(u.g && x.g === u.g) && (x.tile === next ? x.progress < 0.3 && x.path[0] !== u.tile : x.progress > 0 && x.path[0] === next)) n++;
+  if (!n || n + mates(G, u).length <= packOf(u.kind)) return false; if (G.tick - (u.seen ?? -99) > 5) u.stuck = G.tick; u.seen = G.tick; return G.tick - u.stuck < 15 * SEC;
 }
 export const gate = (G, u, next) => soldier(u) && !u.board && u.drop === undefined && (berth(G, u, next) || jam(G, u, next));
 function berth(G, u, next) { // 다른 부대가 서 있는 칸에는 멈춰 서지 않는다. true면 이번에는 들어가지 않는다

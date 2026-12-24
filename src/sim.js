@@ -242,14 +242,14 @@ function pop(h) {
 let costBuf = new Float32Array(0), prevBuf = new Int32Array(0);
 export function findPath(G, owner, kind, from, to) {
   const { map } = G, fog = G.fog[owner], n = fog.length; if (from === to || (fog[to] && !canEnter(G, owner, kind, to))) return [];
-  if (costBuf.length !== n) { costBuf = new Float32Array(n); prevBuf = new Int32Array(n); } const cost = costBuf.fill(Infinity), prev = prevBuf, open = [], shut = fenced(kind) ? G.nations.map((_, o) => !mayPass(G, owner, o)) : null, bars = t => shut !== null && G.owner[t] >= 0 && shut[G.owner[t]], fights = UNITS[kind].str > 0 && kind !== 'scout'; cost[from] = 0; push(open, [0, from, 0]);
+  if (costBuf.length !== n) { costBuf = new Float32Array(n); prevBuf = new Int32Array(n); } const cost = costBuf.fill(Infinity), prev = prevBuf, open = [], shut = fenced(kind) ? G.nations.map((_, o) => !mayPass(G, owner, o)) : null, bars = t => shut !== null && G.owner[t] >= 0 && shut[G.owner[t]]; cost[from] = 0; push(open, [0, from, 0]);
   while (open.length) {
     const [, cur, at] = pop(open);
     if (cur === to) { const path = []; for (let t = to; t !== from; t = prev[t]) path.push(t); return path.reverse(); }
     if (at > cost[cur] + 1e-4) continue;
     for (const t of neighbors(map, cur)) {
       if (fog[t] && (!canEnter(G, owner, kind, t) || bars(t) && G.owner[t] !== G.owner[cur] || (t !== to && UNITS[kind].dom !== 'air' && G.known[owner].has(foreignCity(G, owner, t)?.id)))) continue;
-      const own = fights && t !== to && !G.cityAt?.has(t) ? G.at?.get(t) : null, c = cost[cur] + (fog[t] ? moveCost(G, kind, cur, t) : 1.3) + (own?.some(u => u.owner === owner && u.kind !== kind && UNITS[u.kind].str > 0 && u.kind !== 'scout' && !u.path.length) ? 3 : 0); // 다른 종류의 우리 부대가 서 있는 칸은 되도록 돌아간다
+      const c = cost[cur] + (fog[t] ? moveCost(G, kind, cur, t) : 1.3); // 우리 유닛이 서 있는 칸은 그냥 지나간다
       if (c < cost[t] - 1e-5) { cost[t] = c; prev[t] = cur; push(open, [c + distance(map, t, to) * 0.9, t, c]); }
     }
   }
@@ -440,7 +440,7 @@ function fight(G) {
 
 // ---------- 진행 ----------
 // 스스로 움직이는 부대는 맞붙은 적을 두고 다른 데로 가지 않는다. 직접 움직인 유닛은 언제든 뺄 수 있다
-const locked = (G, u) => (u.corps ? !u.hand : isRebel(G, u.owner) || !!G.bots?.has(u.owner)) && !(u.rout > G.tick) && !UNITS[u.kind].dom && G.S[u.owner].war.size > 0 && within(G.map, u.tile, UNITS[u.kind].range ?? 1).some(t => t !== u.tile && G.fog[u.owner][t] === 2 && G.at.get(t)?.some(o => UNITS[o.kind].str && !UNITS[o.kind].dom && !o.in && !(o.rout > G.tick) && clash(G, u.owner, o.owner)));
+const locked = (G, u) => (u.corps ? !u.hand : isRebel(G, u.owner) || !!G.bots?.has(u.owner)) && !(u.rout > G.tick) && !(G.tick - (u.wide ?? -1e9) < 6 * SEC) && !UNITS[u.kind].dom && G.S[u.owner].war.size > 0 && within(G.map, u.tile, UNITS[u.kind].range ?? 1).some(t => t !== u.tile && G.fog[u.owner][t] === 2 && G.at.get(t)?.some(o => UNITS[o.kind].str && !UNITS[o.kind].dom && !o.in && !(o.rout > G.tick) && clash(G, u.owner, o.owner)));
 export function step(G) {
   if (G.over) return new Set(); G.tick++; const dirty = new Set(), heads = new Map(), into = G.into = new Map(), enter = (u, t) => { const l = into.get(t); if (l) l.push(u); else into.set(t, [u]); }; indexUnits(G); for (const u of G.units) if (u.progress > 0 && u.path.length && !u.in) enter(u, u.path[0]); // into: 그 칸으로 들어서는 중인 유닛
   for (const u of G.units) {

@@ -4,7 +4,7 @@ import { neighbors, within, distance } from './hex.js';
 import { isWater, landsOf } from './mapgen.js';
 import { UNITS, health, maxHp } from './data.js';
 import { SEC, LINES, atWar, broke, buildProblem, canEnter, citiesOf, fighter, findPath, has, hasResource, held, runs, say, upgradeCost, upgradeProblem } from './sim.js';
-import { send, soldier } from './squad.js';
+import { send, soldier, widen } from './squad.js';
 import { clash, isRebel, mayPass, prepLeft, FALL } from './war.js';
 import { cross, escort, release, shipKind, voyage, NEAR } from './fleet.js';
 
@@ -22,7 +22,7 @@ export function recommend(G, p, c) { // 알아서 정하는 구성: 지금 만�
   const line = best(k => role(k) === 'line') ?? best(k => !UNITS[k].dom), parts = [[best(k => role(k) === 'shot'), guard ? 0.35 : 0.25], [best(k => role(k) === 'siege'), guard ? 0 : 0.2], [best(k => role(k) === 'fast'), guard ? 0 : 0.15]], out = {}; let left = n; for (const [k, r] of parts) { const m = k ? Math.floor(n * r) : 0; if (m) { out[k] = m; left -= m; } } out[line] = (out[line] ?? 0) + left; return out;
 }
 const make = (G, s) => ({ id: G.nextId++, n: [1, 2, 3, 4, 5].find(n => !s.corps.some(c => c.n === n)) ?? 1, want: {}, order: 'hold', target: -1, keep: 0, mix: 0, sea: false, sail: null, fall: FALL, siege: false, fill: true, st: {}, ask: '', no: {} });
-export function firstCorps(G, p) { const s = G.S[p]; if (s.corps.length) return; const c = make(G, s); c.mix = 2; c.want = recommend(G, p, c); s.corps.push(c); } // 게임을 시작하면 1군단이 도시들을 나눠 지킨다
+export function firstCorps(G, p) { const s = G.S[p]; if (s.corps.length) return; s.corps.push(make(G, s)); } // 게임을 시작하면 빈 1군단이 있다. 구성은 직접 정한다
 
 function enlist(G, p, c, all = false) { const m = missing(G, p, c); for (const k in m) for (const u of G.units) { if (m[k] <= 0) break; if (u.owner === p && !u.corps && (all || !u.hand) && joins(u.kind) && (c.mix ? role(u.kind) === role(k) : same(u.kind, k))) { u.corps = c.id; u.hand = false; m[k]--; } } return m; } // 어느 군단에도 없는 유닛으로 빈자리를 채우고, 그래도 모자란 수를 돌려준다. all이면 따로 움직이던 유닛도 넣는다
 export function corpsCommand(G, p, cmd) {
@@ -73,7 +73,7 @@ function heal(G, p, list) { // 다친 유닛은 가까운 우리 도시로 물�
   const by = new Map(), id = landsOf(G); for (const u of list) if (idle(u) && G.owner[u.tile] !== p) { const c = citiesOf(G, p).filter(c => UNITS[u.kind].dom || id[c.tile] === id[u.tile]).sort((a, b) => distance(G.map, a.tile, u.tile) - distance(G.map, b.tile, u.tile))[0]; if (c && distance(G.map, u.tile, c.tile) > 2) by.set(c.tile, [...(by.get(c.tile) ?? []), u]); } for (const [t, l] of by) send(G, l, t);
 }
 export function drive(G, p, all, job, st) {
-  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; const ok = list.filter(u => fresh(u) || job.rough), hurt = list.filter(u => !ok.includes(u) && !touching(G, p, u)); if (!job.rough) heal(G, p, hurt); if (!ok.length) return;
+  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); const ok = list.filter(u => fresh(u) || job.rough), hurt = list.filter(u => !ok.includes(u) && !touching(G, p, u)); if (!job.rough) heal(G, p, hurt); if (!ok.length) return;
   const foes = []; for (const [t, l] of G.at) if (G.fog[p][t] === 2) { const o = l.find(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner) && !(o.rout > G.tick)); if (o && !G.cityAt.get(t)) foes.push(t); }
   const near = (u, r) => foes.filter(t => distance(map, t, u.tile) <= r).sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0], chase = (l, r) => { const by = new Map(), rest = []; for (const u of l) { const t = near(u, r); if (t === undefined || UNITS[u.kind].siege && !UNITS[u.kind].range) rest.push(u); else if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { by.set(t, [...(by.get(t) ?? []), u]); u.aim2 = t; } } for (const [t, x] of by) send(G, x, t); return rest; };
   if (job.order !== 'attack') { // 지키기: 우리 땅에 들어온 적을 쫓아내고, 없으면 맡은 도시 둘레에 선다
@@ -95,7 +95,7 @@ export function drive(G, p, all, job, st) {
 }
 // 나눠 지키기: 국경과 적에 가까운 도시, 수도, 민심이 나쁜 도시에 더 많이 선다. 적이 들어오면 가까운 유닛부터 필요한 만큼 모인다
 function guard(G, p, all, st) {
-  const { map } = G, id = landsOf(G), cities = citiesOf(G, p), l = all.filter(u => able(G, u)), ok = l.filter(fresh), bad = []; heal(G, p, l.filter(u => !ok.includes(u) && !touching(G, p, u)));
+  const { map } = G, id = landsOf(G), cities = citiesOf(G, p), l = all.filter(u => able(G, u)); widen(G, p, l); const ok = l.filter(fresh), bad = []; heal(G, p, l.filter(u => !ok.includes(u) && !touching(G, p, u)));
   for (const [t, us] of G.at) if (G.fog[p][t] === 2 && cities.some(c => distance(map, c.tile, t) <= 3)) { const n = us.filter(u => soldier(u) && !UNITS[u.kind].dom && clash(G, p, u.owner) && !(u.rout > G.tick)).length; if (n) bad.push([t, n]); }
   const gone = new Set(); for (const [t, n] of bad.sort((a, b) => b[1] - a[1])) { const go = ok.filter(u => !gone.has(u) && id[u.tile] === id[t] && distance(map, u.tile, t) <= 14).sort((a, b) => distance(map, a.tile, t) - distance(map, b.tile, t)).slice(0, Math.ceil(n * 1.6) + 1); for (const u of go) gone.add(u); const far = go.filter(u => distance(map, u.tile, t) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))); for (const u of far) u.aim2 = t; if (far.length) send(G, far, t); }
   if (G.tick < (st.next ?? 0)) return; st.next = G.tick + 3 * SEC;
