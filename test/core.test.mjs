@@ -63,7 +63,7 @@ const link = (G, a, b) => { const c = G.cities.find(c => c.owner === a), t = G.c
 const pair = seed => { const G = createGame(opt(seed)); G.S[0].met.add(1); G.S[1].met.add(0); return G; };
 test('전쟁을 선포해야 싸우고 도시를 빼앗는다', () => {
   const G = pair('war'), c = G.cities[1], army = G.units.filter(u => u.owner === 0 && u.kind === 'warrior'); grant(G, 0, 7); for (let i = 0; i < 4; i++) G.units.push({ id: 9000 + i, kind: 'mbt', owner: 0, tile: neighbors(G.map, c.tile).find(t => isPassable(G.map, t)), path: [], progress: 0, hp: 340, cd: 0, last: -9999, hit: -9999 });
-  updateFog(G, 0); run(G, 5); assert.equal(c.hp, 260); assert.notEqual(command(G, 0, { t: 'move', units: [9000], to: c.tile }), '');
+  updateFog(G, 0); run(G, 5); assert.equal(c.hp, cityMax(c)); assert.notEqual(command(G, 0, { t: 'move', units: [9000], to: c.tile }), '');
   assert.equal(war(G, 0, 1), ''); assert.ok(atWar(G, 1, 0)); command(G, 0, { t: 'move', units: [9000, 9001, 9002, 9003], to: c.tile }); run(G, 150); assert.equal(c.owner, 0); assert.equal(G.S[1].alive, false); assert.ok(!G.over);
 });
 test('정복, 과학, 문화 승리', () => {

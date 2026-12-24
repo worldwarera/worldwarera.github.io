@@ -35,7 +35,7 @@ export function createGame(opts) {
 }
 export function addUnit(G, kind, owner, tile) { const u = { id: G.nextId++, kind, owner, tile, path: [], progress: 0, hp: maxHp(kind), cd: 0, last: -9999, hit: -9999 }; G.units.push(u); return u; }
 function addCity(G, owner, tile, name, capital = false) {
-  const c = { id: G.nextId++, owner, home: owner, tile, name, capital, territory: [], queue: [], progress: 0, bq: [], bp: 0, pop: capital ? 2 : 1, food: 0, hp: 260, cd: 0, last: -9999, b: [], at: {}, y: null, f: [], r: -1 };
+  const c = { id: G.nextId++, owner, home: owner, tile, name, capital, territory: [], queue: [], progress: 0, bq: [], bp: 0, pop: capital ? 2 : 1, food: 0, hp: FORT[0].hp, cd: 0, last: -9999, b: [], at: {}, y: null, f: [], r: -1 };
   G.cities.push(c); spread(G, c); recalc(G, c); return c;
 }
 export function spread(G, c) { // 인구가 늘면 영토가 넓어진다
@@ -196,8 +196,8 @@ export const tradeSlots = (G, p) => 1 + Math.ceil(G.S[p].era / 2); // 시대가 
 export const wallOf = c => c.b.reduce((n, b) => Math.max(n, BUILDINGS[b].wall ?? 0), 0); // 0 없음, 1 성벽, 2 요새
 export const cityFire = c => FORT[wallOf(c)];
 export const cityMax = c => FORT[wallOf(c)].hp;
-const TOWN = [5, 9, 21, 38, 52, 66, 92, 160]; // 시대마다 그 시대 보병과 비슷한 도시의 힘
-export const cityStr = (G, c) => (TOWN[G.S[c.owner].era] + c.pop * 0.5 + (c.capital ? 4 : 0)) * FORT[wallOf(c)].str * fx(G, c.owner, 'wall');
+const TOWN = [4, 8, 18, 32, 44, 56, 78, 136]; // 시대마다 그 시대 보병과 비슷한 도시의 힘
+export const cityStr = (G, c) => (TOWN[G.S[c.owner].era] + c.pop * 0.4 + (c.capital ? 3 : 0)) * FORT[wallOf(c)].str * fx(G, c.owner, 'wall');
 // ---------- 도시 자동 생산 ----------
 export const latest = (G, p, kind) => { for (let up = UNITS[kind].up; up && has(G, p, UNITS[up].tech) && hasResource(G, p, UNITS[up].res); up = UNITS[kind].up) kind = up; return kind; }; // 더 좋은 유닛이 나오면 그것으로 바꿔 만든다
 export const broke = (G, p) => G.S[p].gold < 15 && G.S[p].inc.gold < 0; // 금이 바닥나면 유닛 자동 생산을 쉰다

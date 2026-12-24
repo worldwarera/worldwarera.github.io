@@ -52,7 +52,7 @@ export const keep = kind => UNITS[kind].str ? UNITS[kind].cost ** 1.3 * 0.0136 :
 export const statText = kind => { const d = UNITS[kind]; return `전투력 ${d.str}, 체력 ${d.hp}, ${d.rate}초마다 ${d.hit >= 1.3 ? '강하게 ' : d.hit <= 0.85 ? '약하게 ' : ''}공격${d.range ? `, 사거리 ${d.range}` : ''}`; };
 
 // 건물: 더하는 값(food prod gold sci cul faith)과 비율(%). cap 최대 인구, wall 도시 방어 단계(FORT), core 칸 없이 도시에 바로 지음
-export const FORT = [{ str: 1, hp: 260, pow: 1, n: 1, range: 2 }, { str: 1.4, hp: 320, pow: 1.2, n: 2, range: 2 }, { str: 1.7, hp: 420, pow: 1.3, n: 3, range: 3 }]; // 도시의 방어: 그냥 도시, 성벽, 요새. str 힘의 배율(방어와 공격 모두), hp 내구, pow 공격 배율, n 한 번에 쏘는 적의 수, range 사거리
+export const FORT = [{ str: 1, hp: 240, pow: 1, n: 1, range: 2 }, { str: 1.4, hp: 300, pow: 1.2, n: 2, range: 2 }, { str: 1.7, hp: 390, pow: 1.3, n: 3, range: 3 }]; // 도시의 방어: 그냥 도시, 성벽, 요새. str 힘의 배율(방어와 공격 모두), hp 내구, pow 공격 배율, n 한 번에 쏘는 적의 수, range 사거리
 export const BUILDINGS = {
   granary: { name: '곡물 창고', cost: 34, tech: 'farming', food: 3, text: '식량 +3' },
   quarry: { name: '채석장', cost: 32, tech: 'stone', prod: 2, text: '생산 +2' },
