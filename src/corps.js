@@ -72,14 +72,17 @@ export function wayProblem(G, p, c, t, road = roads(G, p, c)(t.tile)) { // 이 �
 
 // ---------- 함께 움직이기: 모이기 → 도시 앞까지 가기 → 공격. AI 국가와 반란군도 같은 길을 쓴다 ----------
 const idle = u => !u.path.length && !u.plan?.length, able = (G, u) => !u.in && !u.board && !(u.rout > G.tick);
-const fresh = u => { if (u.mend) { if (health(u) > 0.85) u.mend = false; } else if (health(u) < 0.45) u.mend = true; return !u.mend; };
+const rested = (l, low = 0.45) => { // 한 칸에 뭉친 유닛은 평균 체력으로 함께 쉬고 함께 돌아온다. 한 기씩 떨어져 나가지 않는다
+  const by = new Map(); for (const u of l) { const k = u.in ? 'u' + u.id : u.tile + u.kind; by.set(k, [...(by.get(k) ?? []), u]); } const out = new Set();
+  for (const g of by.values()) { const h = g.reduce((a, u) => a + health(u), 0) / g.length, was = g.filter(u => u.mend).length * 2 >= g.length, mend = was ? h <= 0.85 : h < low; for (const u of g) { u.mend = mend; if (!mend) out.add(u); } } return out;
+};
 const touching = (G, p, u) => neighbors(G.map, u.tile).some(t => { const c = G.cityAt.get(t); return c && clash(G, p, c.owner) || G.at.get(t)?.some(o => clash(G, p, o.owner) && UNITS[o.kind].str); });
 export const nearCity = (G, p, tile) => citiesOf(G, p).map(c => [distance(G.map, c.tile, tile), c]).sort((a, b) => a[0] - b[0])[0]?.[1];
 function heal(G, p, list) { // 다친 유닛은 가까운 우리 도시로 물러나 쉰다
   const by = new Map(), id = landsOf(G); for (const u of list) if (idle(u) && G.owner[u.tile] !== p) { const c = citiesOf(G, p).filter(c => UNITS[u.kind].dom || id[c.tile] === id[u.tile]).sort((a, b) => distance(G.map, a.tile, u.tile) - distance(G.map, b.tile, u.tile))[0]; if (c && distance(G.map, u.tile, c.tile) > 2) by.set(c.tile, [...(by.get(c.tile) ?? []), u]); } for (const [t, l] of by) send(G, l, t);
 }
 export function drive(G, p, all, job, st) {
-  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); const ok = list.filter(u => fresh(u) || job.rough), hurt = list.filter(u => !ok.includes(u) && !touching(G, p, u)); if (!job.rough) heal(G, p, hurt); if (!ok.length) return;
+  const { map } = G, list = all.filter(u => able(G, u)); if (!list.length) return; widen(G, p, list); const good = rested(list, job.order === 'attack' ? FALL + 0.02 : 0.45), ok = list.filter(u => good.has(u) || job.rough), hurt = list.filter(u => !ok.includes(u) && !touching(G, p, u)); if (!job.rough) heal(G, p, hurt); if (!ok.length) return;
   const foes = []; for (const [t, l] of G.at) if (G.fog[p][t] === 2) { const o = l.find(o => soldier(o) && !UNITS[o.kind].dom && clash(G, p, o.owner) && !(o.rout > G.tick)); if (o && !G.cityAt.get(t)) foes.push(t); }
   const near = (u, r) => foes.filter(t => distance(map, t, u.tile) <= r).sort((a, b) => distance(map, a, u.tile) - distance(map, b, u.tile))[0], chase = (l, r) => { const by = new Map(), rest = []; for (const u of l) { const t = near(u, r); if (t === undefined || UNITS[u.kind].siege && !UNITS[u.kind].range) rest.push(u); else if (distance(map, t, u.tile) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))) { by.set(t, [...(by.get(t) ?? []), u]); u.aim2 = t; } } for (const [t, x] of by) send(G, x, t); return rest; };
   if (job.order !== 'attack') { // 지키기: 우리 땅에 들어온 적을 쫓아내고, 없으면 맡은 도시 둘레에 선다
@@ -101,7 +104,7 @@ export function drive(G, p, all, job, st) {
 }
 // 나눠 지키기: 국경과 적에 가까운 도시, 수도, 민심이 나쁜 도시에 더 많이 선다. 적이 들어오면 가까운 유닛부터 필요한 만큼 모인다
 function guard(G, p, all, st) {
-  const { map } = G, id = landsOf(G), cities = citiesOf(G, p), l = all.filter(u => able(G, u)); widen(G, p, l); const ok = l.filter(fresh), bad = []; heal(G, p, l.filter(u => !ok.includes(u) && !touching(G, p, u)));
+  const { map } = G, id = landsOf(G), cities = citiesOf(G, p), l = all.filter(u => able(G, u)); widen(G, p, l); const good = rested(l), ok = l.filter(u => good.has(u)), bad = []; heal(G, p, l.filter(u => !ok.includes(u) && !touching(G, p, u)));
   for (const [t, us] of G.at) if (G.fog[p][t] === 2 && cities.some(c => distance(map, c.tile, t) <= 3)) { const n = us.filter(u => soldier(u) && !UNITS[u.kind].dom && clash(G, p, u.owner) && !(u.rout > G.tick)).length; if (n) bad.push([t, n]); }
   const gone = new Set(); for (const [t, n] of bad.sort((a, b) => b[1] - a[1])) { const go = ok.filter(u => !gone.has(u) && id[u.tile] === id[t] && distance(map, u.tile, t) <= 14).sort((a, b) => distance(map, a.tile, t) - distance(map, b.tile, t)).slice(0, Math.ceil(n * 1.6) + 1); for (const u of go) gone.add(u); const far = go.filter(u => distance(map, u.tile, t) > (UNITS[u.kind].range ?? 1) && (u.aim2 !== t || idle(u))); for (const u of far) u.aim2 = t; if (far.length) send(G, far, t); }
   if (G.tick < (st.next ?? 0)) return; st.next = G.tick + 3 * SEC;

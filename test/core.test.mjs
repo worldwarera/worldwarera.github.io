@@ -536,3 +536,10 @@ test('군단은 놓아둔 자리에 머물고, 지도의 칸으로 옮기며, �
   assert.equal(C({ do: 'order', order: 'stay', target: far }), ''); run(G, 90); assert.ok(troops(G, 0, k.id).every(u => distance(G.map, u.tile, far) <= 4)); const at = troops(G, 0, k.id).map(u => u.tile).join(); run(G, 40); assert.equal(troops(G, 0, k.id).map(u => u.tile).join(), at); // 도시로 돌아가지 않는다
   const late = addUnit(G, 'warrior', 0, c.tile); late.corps = k.id; run(G, 90); assert.ok(distance(G.map, late.tile, far) <= 4); G.units = G.units.filter(u => u !== late); run(G, 5); assert.equal(c.queue.length, 0); assert.match(corpsHtml(G, 0, { id: 0, mode: '' }, []), /대기 중/); assert.match(legionsHtml(G, 0, 0), /1군단.*3기 대기/); assert.notEqual(C({ do: 'order', order: 'stay', target: -5 }), '');
 });
+test('도시를 공격하는 적은 수의 군단은 흩어지지 않고 한 칸에 뭉쳐 싸운다', () => {
+  const G = createGame({ seed: 'corps', size: 'normal', type: 'pangaea', speed: 'normal', players: 8 }); G.noEvents = true; const s = G.S[0], c = G.cities[0], C = o => command(G, 0, { t: 'corps', id: s.corps[0]?.id, ...o }); G.S.forEach((x, i) => { if (i) { x.met.add(0); s.met.add(i); } }); grant(G, 0, 1); G.fog[0].fill(1);
+  const T = G.cities.filter(x => x.owner).map(x => [findPath(G, 0, 'scout', c.tile, x.tile).length || 999, x]).sort((a, b) => a[0] - b[0])[0][1]; G.known[0].add(T.id); war(G, 0, T.owner); G.units = []; G.owner.forEach((o, t) => { if (o > 0 && o !== T.owner) G.owner[t] = -1; });
+  C({ do: 'new' }); const k = s.corps[0]; for (let i = 0; i < 5; i++) addUnit(G, 'swordsman', 0, c.tile).corps = k.id; indexUnits(G); assert.equal(C({ do: 'order', order: 'attack', target: T.id }), '');
+  let near = 0, apart = 0; for (let i = 0; i < 400 * SEC && T.owner; i++) { G.owner.forEach((o, t) => { if (o > 0 && o !== T.owner) G.owner[t] = -1; }); step(G); const l = troops(G, 0, k.id); if (T.owner && l.some(u => distance(G.map, u.tile, T.tile) === 1)) { near++; if (new Set(l.map(u => u.tile)).size > 1) apart++; } }
+  assert.ok(near > 200, '도시에 닿음 ' + near); assert.ok(apart < near * 0.05, `흩어짐 ${apart}/${near}`);
+});
