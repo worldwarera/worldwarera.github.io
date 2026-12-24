@@ -4,7 +4,7 @@ import { spareAll, countRes, army } from './diplomacy.js';
 import { dress } from './names.js';
 import { UNITS, KINDS } from './data.js';
 import { rebelSlot } from './home.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'tax', 'vows', 'revolt', 'quit', 'ban', 'banAt', 'move', 'moveAt', 'base', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'allyEnd', 'sup', 'speechAt', 'prep', 'corps', 'ev'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'tax', 'vows', 'revolt', 'quit', 'ban', 'banAt', 'pray', 'move', 'moveAt', 'base', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'allyEnd', 'sup', 'speechAt', 'prep', 'corps', 'ev'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {

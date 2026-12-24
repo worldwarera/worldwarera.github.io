@@ -1,13 +1,13 @@
 import { mayPass, prepLeft, whyBattle, foesOf } from '../src/war.js';
 import { troops, corpsMax } from '../src/corps.js';
-import { EVENTS, fill, rebelsOf } from '../src/home.js';
+import { EVENTS, fill, rebelsOf, moodWhy } from '../src/home.js';
 import { citiesOf } from '../src/sim.js';
 import { corpsHtml, homeHtml, eventHtml } from '../src/warui.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { held, heldLeft, capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
 import { createTutorial, enterStep, goalsOf, tutorTick, STEPS } from '../src/tutorial.js';
 import { coast, snapshotFor, applySnapshot } from '../src/sync.js';
-import { diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { hostile, warProblem, mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { techHtml, TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
+import { religionHtml, diplomacyHtml, peacePlan, newDeal, askHtml } from '../src/envoy.js'; import { hostile, warProblem, mailOf, peaceTerms, occupied, bind, setFree, judge } from '../src/diplomacy.js'; import { flagSvg } from '../src/flags.js'; import { techHtml, TREE_LINES, TREE_ROW, treeCol } from '../src/tree.js';
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { generateMap, isPassable, isWater, T, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
@@ -473,4 +473,22 @@ test('역할, 달래기, 연설, 사건', () => {
 });
 test('군단과 내정 화면이 모든 국가와 시대에서 그려지고, 참가자에게도 같은 내용이 간다', () => {
   const G = createGame(opt('screens', 8)); for (let i = 0; i < 6000; i++) { step(G); runAI(G, () => true); } for (let p = 0; p < 8; p++) { grant(G, p, p); command(G, p, { t: 'corps', do: 'new' }); command(G, p, { t: 'corps', do: 'want', id: G.S[p].corps[0]?.id, kind: 'warrior', n: 3 }); run(G, 1); const H = createGame(opt('screens', 8)); applySnapshot(H, p, structuredClone(snapshotFor(G, p, {}))); for (const g of [G, H]) for (const mode of ['', 'edit', 'attack', 'hold']) { const h = corpsHtml(g, p, { id: g.S[p].corps[0]?.id, mode }, []) + homeHtml(g, p); assert.doesNotMatch(h, /undefined|NaN/); } assert.equal(H.S[p].corps.length, G.S[p].corps.length); assert.equal(H.S[p].sup, G.S[p].sup); }
+});
+
+test('시대가 오르면 큰 도시의 민심이 덜 떨어진다', () => {
+  const G = createGame({ seed: 'MOOD', size: 'small', type: 'continents', players: 8, speed: 'normal' }), c = citiesOf(G, 0)[0] ?? (command(G, 0, { t: 'found', unit: G.units.find(u => u.owner === 0 && u.kind === 'settler').id }), citiesOf(G, 0)[0]), loss = era => { G.S[0].era = era; c.pop = 14; return moodWhy(G, c).find(([t]) => t.startsWith('인구가'))?.[1] ?? 0; };
+  assert.equal(loss(0), -3.1); assert.equal(loss(6), -1.2); assert.equal(BUILDINGS.market.goldP, 15); assert.equal(BUILDINGS.bank.goldP, 20);
+});
+
+test('전도 방침: 정해 두면 선교사가 알아서 움직이고, 직접 움직인 선교사는 그대로 둔다', () => {
+  const G = createGame({ seed: 'PRAY', size: 'small', type: 'pangaea', players: 8, speed: 'normal' }), s = G.S[0]; if (!citiesOf(G, 0).length) command(G, 0, { t: 'found', unit: G.units.find(u => u.owner === 0 && u.kind === 'settler').id });
+  const home = citiesOf(G, 0)[0], run = n => { for (let i = 0; i < n * SEC; i++) step(G); }, monks = () => G.units.filter(u => u.owner === 0 && u.kind === 'missionary'); s.techs.add('ritual'); home.b.push('shrine'); s.faith = 60;
+  assert.equal(command(G, 0, { t: 'religion', id: 'harvest' }), ''); s.faith = 400; run(5); assert.equal(monks().length, 0, '처음에는 꺼져 있다');
+  const near = G.cities.filter(c => c.owner > 0).sort((a, b) => distance(G.map, a.tile, home.tile) - distance(G.map, b.tile, home.tile))[0], o = near.owner; s.met.add(o); G.S[o].met.add(0); G.known[0].add(near.id); near.f = [0]; near.r = -1;
+  assert.notEqual(command(G, 0, { t: 'pray', way: 'nope' }), ''); assert.notEqual(command(G, 0, { t: 'pray', nation: 0 }), ''); assert.equal(command(G, 0, { t: 'pray', way: 'pick', nation: o }), '');
+  run(6); assert.ok(monks().length > 0 && monks().every(u => !u.hand), '스스로 선교사를 부른다'); assert.ok(monks().some(u => u.mission === near.id), '고른 나라로 간다');
+  const u = monks()[0]; command(G, 0, { t: 'stop', units: [u.id] }); assert.ok(u.hand); run(4); assert.ok(!u.mission && !u.path.length, '직접 멈춘 선교사는 그대로 있다'); assert.equal(command(G, 0, { t: 'pray', units: [u.id] }), ''); assert.ok(!u.hand);
+  G.S[o].ban = true; run(3); assert.ok(monks().every(u => u.mission !== near.id), '포교금지령이 내린 나라에는 가지 않는다'); assert.match(religionHtml(G, 0, {}), /나라 고르기.*전도할 나라.*신앙 쓰는 곳/s);
+  command(G, 0, { t: 'pray', way: 'home', use: 'feast' }); s.faith = 2000; run(3); assert.ok(s.feast > 0, '축제를 스스로 연다');
+  const sent = {}, S = snapshotFor(G, 0, sent); assert.deepEqual(JSON.parse(JSON.stringify(S)).m.pray.way, 'home');
 });

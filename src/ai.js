@@ -3,7 +3,7 @@ import { LINES, command, foundProblem, canEnter, citiesOf, cityMax, atWar, power
 import { taxOf, burden, masterOf, volunteerProblem, vowProblem, helpers, waitsFor, deciders, agrees, agitateProblem, agitateCost, stirProblem, stirCost, occupied, allyBloc, judge, counterOf, answer, sendOffer, offerProblem, warProblem, hostile, pleaProblem, revoltProblem, spareAll, resInfo, subjectsOf, emptySide, countRes, canRestore, cleanDeal, payments, dealValue } from './diplomacy.js';
 import { maxReligions, guarded, openTo, religionOf, foundReligionProblem, reformProblem, banned, banProblem, heretic, missionaryProblem, missionaryCost, feastProblem, feastCost, preach } from './religion.js';
 import { health, might, UNITS, BUILDINGS, PROJECTS, GOVS, POLICIES, BELIEFS, TECHS, TECH, LEVELS, levelOf } from './data.js';
-import { tileYield, RESOURCES, isWater } from './mapgen.js';
+import { tileYield, RESOURCES, isWater, landsOf } from './mapgen.js';
 import { neighbors, within, distance } from './hex.js';
 import { packOf } from './squad.js';
 import { techPlan } from './plan.js';
@@ -93,10 +93,7 @@ function homeland(G, p, m, cities, do_) { // 내정: 사건에 답하고, 불만
   if (every(G, m, 'roles', 45)) for (const c of cities) { const r = c.pop < 5 ? 'farm' : war && st.aim === 'conquest' ? 'army' : s.inc.gold < 1 ? 'trade' : st.aim === 'science' || st.aim === 'culture' ? c.id % 3 ? 'study' : 'work' : c.id % 3 ? 'work' : 'trade'; if (r !== c.role) do_({ t: 'role', city: c.id, role: r }); }
   if (every(G, m, 'pass', 40)) for (const o of s.met) if (G.S[o].alive && !atWar(G, p, o)) { const on = s.pass.has(o); if (!on && s.rel[o] >= 45 && o !== m.rival) do_({ t: 'pass', to: o, on: true }); else if (on && s.rel[o] < 15) do_({ t: 'pass', to: o, on: false }); }
 }
-function lands(G) { // 칸마다 어느 땅덩어리에 속하는지
-  if (G.lands) return G.lands; const id = new Int32Array(G.map.terrain.length).fill(-1); let n = 0;
-  for (let i = 0; i < id.length; i++) { if (id[i] >= 0 || isWater(G.map, i)) continue; const q = [i]; id[i] = n; for (let k = 0; k < q.length; k++) for (const t of neighbors(G.map, q[k])) if (id[t] < 0 && !isWater(G.map, t)) { id[t] = n; q.push(t); } n++; } return G.lands = id;
-}
+const lands = landsOf;
 function sail(G, p, m, front, field, ships, cities, go, idle, do_) { // 바다 건너로 쳐들어갈 때는 항구에 모여 배에 타고, 적의 바닷가에 함께 내린다
   const { map } = G, id = lands(G), there = id[front.tile], busy = new Set(), home = field.filter(u => !u.in && !isWater(map, u.tile) && id[u.tile] !== there && health(u) >= 0.35), near = c => distance(map, c.tile, front.tile);
   const base = cities.some(c => id[c.tile] === there); if (!base) for (const u of field) if (!u.in && id[u.tile] === there && health(u) >= 0.35) { busy.add(u.id); const d = distance(map, u.tile, front.tile); if (d > (UNITS[u.kind].range ?? 1) && (u.aim !== front.tile || idle(u))) go(u, front.tile); } // 이미 건너간 군대는 바로 나아간다

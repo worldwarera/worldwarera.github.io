@@ -9,6 +9,7 @@ import { diplomacyCommand, diplomacyTick, declare, taxOf, burden, subjectsOf, se
 import { clash, prepLeft, closed, mayPass, evict, retreats, battles, flankBonus, sway, tierOf, supportTick, speech, isRebel, guarded as fenced } from './war.js';
 import { corpsCommand, corpsTick, engage } from './corps.js';
 import { homeCommand, homeTick, moodOf, roleFx, rebelTook, rebelSlot, cheer } from './home.js';
+import { prayCommand, prayTick } from './mission.js';
 import { banTick, religionCommand, preach, missions, religionTick, tithe } from './religion.js';
 
 export const TICK = 0.05, SEC = 20; // 한 번 계산 = 0.05초
@@ -18,7 +19,7 @@ export function cleanOpts(o) {
   const pick = (t, k, d) => Object.hasOwn(t, k) ? k : d;
   return { seed: String(o.seed).slice(0, 16), size: pick(SIZES, o.size, 'large'), type: pick(TYPES, o.type, 'isles'), speed: pick(SPEEDS, o.speed, 'normal'), players: Math.min(MAX_NATIONS, Math.max(MIN_NATIONS, o.players | 0)), level: pick(LEVELS, o.level, 'normal'), look: String(o.look ?? '').replace(/[^0-9.]/g, '').slice(0, 120), ai: String(o.ai ?? '').replace(/[^0-3-]/g, '').slice(0, MAX_NATIONS) }; // ai: 국가마다 따로 정한 난이도(0~3), -는 기본값
 }
-export const newState = N => ({ alive: true, gold: 40, sci: 0, cul: 0, faith: 0, r: -1, creed: -1, maj: -1, creedAt: -1e9, snub: {}, allyEnd: {}, warned: {}, feast: 0, pinged: -99, research: null, techs: new Set(), era: 0, gov: 'tribe', pol: { eco: 'gather', mil: 'hunters', soc: 'elders' }, chaos: 0, project: 0, war: new Set(), trade: new Set(), ally: new Set(), lord: -1, tie: '', unrest: 0, tax: null, vows: [], revolt: -1, ban: false, banAt: -1e9, move: null, moveAt: -1e9, base: null, rise: 0, cause: {}, imp: {}, gpm: 0, trib: {}, goal: null, rally: -1, act: {}, since: {}, prep: {}, pass: new Set(), sup: 50, speechAt: -1e9, corps: [], rel: Array(N).fill(10), met: new Set(), inc: { gold: 0, sci: 0, cul: 0, faith: 0 }, fx: {} });
+export const newState = N => ({ alive: true, gold: 40, sci: 0, cul: 0, faith: 0, r: -1, creed: -1, maj: -1, creedAt: -1e9, snub: {}, allyEnd: {}, warned: {}, feast: 0, pinged: -99, research: null, techs: new Set(), era: 0, gov: 'tribe', pol: { eco: 'gather', mil: 'hunters', soc: 'elders' }, chaos: 0, project: 0, war: new Set(), trade: new Set(), ally: new Set(), lord: -1, tie: '', unrest: 0, tax: null, vows: [], revolt: -1, ban: false, pray: { way: 'hand', to: [], use: 'preach', next: 'preach' }, banAt: -1e9, move: null, moveAt: -1e9, base: null, rise: 0, cause: {}, imp: {}, gpm: 0, trib: {}, goal: null, rally: -1, act: {}, since: {}, prep: {}, pass: new Set(), sup: 50, speechAt: -1e9, corps: [], rel: Array(N).fill(10), met: new Set(), inc: { gold: 0, sci: 0, cul: 0, faith: 0 }, fx: {} });
 export function createGame(opts) {
   const map = generateMap(opts), nations = makeNations(makeRng(hashSeed(opts.seed + '/nations')), opts.players, opts.look), N = nations.length;
   const G = { opts, map, nations, tick: 0, nextId: 1, cities: [], units: [], owner: new Int8Array(map.w * map.h).fill(-1), cityRev: 0, rng: makeRng(hashSeed(opts.seed + '/play')), speed: SPEEDS[opts.speed ?? 'normal'][1],
@@ -270,6 +271,7 @@ export function command(G, p, cmd) {
     case 'move': {
       const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [cmd.unit]).map(mine).filter(u => u && !u.in); if (!list.length) return '움직일 수 있는 내 유닛이 아닙니다';
       if (!Number.isInteger(cmd.to) || cmd.to < 0 || cmd.to >= G.map.terrain.length) return '그곳으로는 갈 수 없습니다';
+      for (const u of list) steer(G, u);
       const flock = list.every(u => u.kind === 'missionary') && G.cities.find(c => c.tile === cmd.to && G.known[p].has(c.id)); if (flock && (flock.owner !== p || list.some(u => (flock.f[u.r] ?? 0) < 90))) { const why = list.map(u => preach(G, u, flock)); return why.includes('') ? '' : why[0]; }
       for (const u of list) { u.mission = 0; u.hunt = 0; if (fighter(u.kind)) u.hand = true; } const wild = foreignCity(G, p, cmd.to); if (wild && isRebel(G, wild.owner) && G.known[p].has(wild.id) && list.some(u => UNITS[u.kind].str)) engage(G, p, wild.owner); const wet = isWater(G.map, cmd.to) && G.fog[p][cmd.to], decks = wet ? G.units.filter(u => u.owner === p && UNITS[u.kind].hold && u.tile === cmd.to && !list.includes(u) && room(G, u) > 0) : [], foot = list.filter(rider);
       if (decks.length && foot.length) { const why = boardAll(G, foot, decks), rest = list.filter(u => !foot.includes(u)); for (const u of rest) order(G, u, cmd.to); return rest.length ? '' : why; } // 우리 배를 누르면 그 배에 탄다
@@ -294,7 +296,7 @@ export function command(G, p, cmd) {
       const o = foreignCity(G, p, cmd.to); if (o && G.known[p].has(o.id)) return '다른 국가의 도시에는 모을 수 없습니다'; c.rally = cmd.to === c.tile ? -1 : cmd.to; return '';
     }
     case 'split': { const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 200) : []).map(mine).filter(u => u && fighter(u.kind)); return list.length ? split(G, list) : '나눌 유닛이 없습니다'; }
-    case 'stop': { for (const id of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [])) { const u = mine(id); if (u) { u.mission = 0; u.hunt = 0; u.board = 0; u.drop = undefined; u.g = 0; u.plan = null; } if (u) u.path = u.progress > 0 ? u.path.slice(0, 1) : []; } return ''; }
+    case 'stop': { for (const id of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : [])) { const u = mine(id); if (u) { steer(G, u); u.mission = 0; u.hunt = 0; u.board = 0; u.drop = undefined; u.g = 0; u.plan = null; } if (u) u.path = u.progress > 0 ? u.path.slice(0, 1) : []; } return ''; }
     case 'found': {
       const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; if (u.kind !== 'settler') return '개척자만 도시를 세울 수 있습니다'; if (u.progress > 0) return '멈춘 뒤에 세울 수 있습니다';
       const why = foundProblem(G, p, u.tile); if (why) return why; const names = new Set(G.cities.map(c => c.name)); let name; do name = makeCityName(G.rng); while (names.has(name));
@@ -317,20 +319,22 @@ export function command(G, p, cmd) {
     case 'ping': return ping(G, p, cmd);
     case 'offer': case 'answer': case 'quitdeal': case 'trade': case 'peace': case 'war': case 'plead': case 'pleano': case 'breakally': case 'release': case 'colonize': case 'tax': case 'volunteer': case 'vow': case 'independ': case 'restore': case 'agitate': case 'stir': return diplomacyCommand(G, p, cmd, other);
     case 'upgrade': { const u = mine(cmd.unit); if (!u) return '내 유닛이 아닙니다'; const why = upgradeProblem(G, u); if (why) return why; s.gold -= upgradeCost(u); const left = health(u); u.kind = UNITS[u.kind].up; u.hp = left * maxHp(u.kind); return ''; }
-    case 'religion': case 'ban': case 'creed': case 'reform': case 'missionary': case 'feast': return religionCommand(G, p, cmd);
+    case 'religion': case 'ban': case 'creed': case 'reform': case 'missionary': case 'feast': { const why = religionCommand(G, p, cmd); if (!why && cmd.t === 'missionary') G.units.at(-1).hand = true; return why; } // 직접 부른 선교사는 자동으로 움직이지 않는다
+    case 'pray': return prayCommand(G, p, cmd);
     case 'board': { // 고른 육군을 가까운 우리 배에 태운다
-      const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 200) : []).map(mine).filter(u => u && rider(u)); if (!list.length) return '태울 수 있는 유닛이 없습니다';
+      const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 200) : []).map(mine).filter(u => u && rider(u)); if (!list.length) return '태울 수 있는 유닛이 없습니다'; for (const u of list) steer(G, u);
       const near = G.units.filter(u => u.owner === p && UNITS[u.kind].hold && room(G, u) > 0 && distance(G.map, u.tile, list[0].tile) <= 8).sort((a, b) => distance(G.map, a.tile, list[0].tile) - distance(G.map, b.tile, list[0].tile)); return near.length ? boardAll(G, list, near) : '가까운 곳에 자리가 있는 배가 없습니다';
     }
     case 'load': { // 고른 배가 둘레의 육군을 태운다
-      const ships = (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : []).map(mine).filter(u => u && UNITS[u.kind].hold); if (!ships.length) return '배를 고르세요';
+      const ships = (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : []).map(mine).filter(u => u && UNITS[u.kind].hold); if (!ships.length) return '배를 고르세요'; for (const u of ships) steer(G, u);
       const list = G.units.filter(u => u.owner === p && rider(u) && (fighter(u.kind) || u.kind === 'missionary') && !u.board && ships.some(s => distance(G.map, s.tile, u.tile) <= 5)); return list.length ? boardAll(G, list, ships) : '다섯 칸 안에 태울 육군이나 선교사가 없습니다';
     }
-    case 'unload': { let why = '배를 고르세요', ok = 0; for (const s of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : []).map(mine)) if (s && UNITS[s.kind].hold) { const w = s.progress > 0 ? '배가 멈춘 뒤에 내릴 수 있습니다' : unload(G, s); if (w) why = w; else ok++; } return ok ? '' : why; }
+    case 'unload': { let why = '배를 고르세요', ok = 0; for (const s of (Array.isArray(cmd.units) ? cmd.units.slice(0, 60) : []).map(mine)) if (s && UNITS[s.kind].hold) { steer(G, s); const w = s.progress > 0 ? '배가 멈춘 뒤에 내릴 수 있습니다' : unload(G, s); if (w) why = w; else ok++; } return ok ? '' : why; }
     case 'disband': { const list = (Array.isArray(cmd.units) ? cmd.units.slice(0, 200) : [cmd.unit]).map(mine).filter(Boolean); if (!list.length) return '내 유닛이 아닙니다'; for (const u of list) if (u.hp > 0) kill(G, u); return ''; }
   }
   return '잘못된 명령입니다';
 }
+const steer = (G, u) => { if (u.kind === 'missionary') u.hand = true; else if (UNITS[u.kind].hold) { u.led = G.tick; u.base = undefined; } }; // 직접 움직인 선교사와 배는 자동 전도가 건드리지 않는다
 export const upgradeCost = u => Math.round((UNITS[UNITS[u.kind].up].cost - UNITS[u.kind].cost) * 1.1 + 10);
 export function upgradeProblem(G, u) { const up = UNITS[u.kind].up, s = G.S[u.owner]; if (!up) return '더 개량할 수 없습니다'; if (!has(G, u.owner, UNITS[up].tech)) return `${TECH[UNITS[up].tech].name} 기술이 필요합니다`; if (G.owner[u.tile] !== u.owner) return '내 영토 안에서만 개량할 수 있습니다'; if (!hasResource(G, u.owner, UNITS[up].res)) return `${RESOURCES.find(r => r?.key === UNITS[up].res).name} 자원이 필요합니다`; if (s.gold < upgradeCost(u)) return `금 ${upgradeCost(u)}이 필요합니다`; return ''; }
 // ---------- 핑: 동맹국, 종주국, 보호국, 식민지에게 지도의 한 곳을 가리켜 보인다 ----------
@@ -347,7 +351,7 @@ export const cargo = (G, ship) => G.units.filter(u => u.in === ship.id), room = 
 export const rider = u => !UNITS[u.kind].dom && !u.in; // 태울 수 있는 유닛
 const shoreOf = (G, p, ship) => neighbors(G.map, ship.tile).filter(t => canEnter(G, p, 'warrior', t) && (mayPass(G, p, G.owner[t]) || !cargo(G, ship).some(u => fenced(u.kind))) && !foreignCity(G, p, t) && !hostileAt(G, p, t));
 function embark(G, u, ship) { u.in = ship.id; u.board = 0; u.g = 0; u.plan = null; u.mission = 0; u.path = []; u.progress = 0; u.tile = ship.tile; }
-function approach(G, u, ship) { // 배 옆까지 걸어가서 탄다
+export function approach(G, u, ship) { // 배 옆까지 걸어가서 탄다
   if (distance(G.map, u.tile, ship.tile) <= 1) { embark(G, u, ship); return true; }
   for (const t of [...shoreOf(G, u.owner, ship), ship.tile].sort((a, b) => distance(G.map, a, u.tile) - distance(G.map, b, u.tile))) if (order(G, u, t)) { u.mission = 0; u.board = ship.id; return true; } return false;
 }
@@ -361,7 +365,7 @@ function unload(G, ship, to = -1) { // 배에서 내려 to로 간다. to가 없�
   if (to >= 0) shore.sort((a, b) => distance(G.map, a, to) - distance(G.map, b, to));
   for (const u of l.sort((a, b) => a.kind.localeCompare(b.kind))) { u.in = 0; u.tile = shore[Math.floor(ok++ / 10) % shore.length]; u.path = []; u.progress = 0; } indexUnits(G); const monks = city ? l.filter(u => u.kind === 'missionary') : [], rest = l.filter(u => !monks.includes(u)); for (const u of monks) preach(G, u, city); if (to >= 0 && rest.length) send(G, rest, to); settle(G); return '';
 }
-function land(G, ship, to) { // 내릴 곳에서 가장 가까운 바다로 가서 내린다
+export function land(G, ship, to) { // 내릴 곳에서 가장 가까운 바다로 가서 내린다
   const { map } = G, p = ship.owner, shores = within(map, to, 8).filter(t => isWater(map, t) && G.fog[p][t] && canEnter(G, p, ship.kind, t) && neighbors(map, t).some(n => G.fog[p][n] && canEnter(G, p, 'warrior', n) && !foreignCity(G, p, n))).sort((a, b) => distance(map, a, to) - distance(map, b, to) || distance(map, a, ship.tile) - distance(map, b, ship.tile));
   if (shores[0] !== undefined && !ship.progress && distance(map, ship.tile, to) <= distance(map, shores[0], to) && shoreOf(G, p, ship).length) return unload(G, ship, to);
   for (const t of shores.slice(0, 6)) if (order(G, ship, t)) { ship.drop = to; return ''; } return '그 근처에는 배를 댈 바다가 없습니다';
@@ -467,7 +471,7 @@ export function step(G) {
   }
   for (let p = 0; p < G.nations.length; p++) if ((G.tick + p) % SEC === 0) { if (isRebel(G, p)) { if (G.S[p].alive) for (const c of citiesOf(G, p)) { recalc(G, c); if (G.tick - c.last > 8 * SEC) c.hp = Math.min(cityMax(c), c.hp + cityMax(c) / 90); if (c.hp > cityMax(c) * 0.2) c.broke = false; } } else economy(G, p); }
   for (const p of dirty) if (G.S[p].alive) updateFog(G, p);
-  if (G.tick % SEC === 0) { settle(G); if (G.tick % (2 * SEC) === 0) evict(G); supportTick(G); diplomacyTick(G); moveTick(G); settleHeld(G); corpsTick(G); homeTick(G); G.S.forEach((s, p) => { if (!s.alive && !isRebel(G, p)) updateFog(G, p); }); check(G); banTick(G); missions(G); if (G.tick % (5 * SEC) === 0 && !G.over) religionTick(G); while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); }
+  if (G.tick % SEC === 0) { settle(G); if (G.tick % (2 * SEC) === 0) evict(G); supportTick(G); diplomacyTick(G); moveTick(G); settleHeld(G); corpsTick(G); homeTick(G); G.S.forEach((s, p) => { if (!s.alive && !isRebel(G, p)) updateFog(G, p); }); check(G); banTick(G); prayTick(G); missions(G); if (G.tick % (5 * SEC) === 0 && !G.over) religionTick(G); while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); }
   return dirty;
 }
 function check(G) {

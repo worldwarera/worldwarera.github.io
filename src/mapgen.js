@@ -197,3 +197,8 @@ function placeStarts(map, rng, players) {
   map.starts = rng.shuffle(best);
   return true;
 }
+
+export function landsOf(G) { // 칸마다 어느 땅덩어리에 속하는지
+  if (G.lands) return G.lands; const id = new Int32Array(G.map.terrain.length).fill(-1); let n = 0;
+  for (let i = 0; i < id.length; i++) { if (id[i] >= 0 || isWater(G.map, i)) continue; const q = [i]; id[i] = n; for (let k = 0; k < q.length; k++) for (const t of neighbors(G.map, q[k])) if (id[t] < 0 && !isWater(G.map, t)) { id[t] = n; q.push(t); } n++; } return G.lands = id;
+}

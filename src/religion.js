@@ -88,7 +88,7 @@ export function missions(G) { // 1초에 한 번
     if (u.path.length) continue; if (distance(G.map, u.tile, c.tile) > 1) { u.mission = 0; continue; }
     u.wait = (u.wait ?? 0) + 1; if (u.wait < PREACH_WAIT) continue; u.wait = 0;
     convert(c, u.r, (c.owner === u.owner ? 1.5 : 1) * PREACH * openTo(G, c, u.r) * (1 + (G.S[u.owner].fx.spread ?? 0))); u.n--; G.fx.push([G.tick, u.tile, c.tile, 5, u.id]); const old = c.r; settleCity(G, c);
-    if (c.owner !== u.owner) { G.S[u.owner].met.add(c.owner); say(G, u.owner, `${c.name}에 전도했습니다. 신자 ${Math.round(c.f[u.r])}%`); if (old !== c.r) say(G, c.owner, `${G.nations[u.owner].name}의 선교사가 ${c.name}의 믿음을 바꿨습니다`); }
+    if (c.owner !== u.owner) { G.S[u.owner].met.add(c.owner); if (u.hand || G.bots?.has(u.owner)) say(G, u.owner, `${c.name}에 전도했습니다. 신자 ${Math.round(c.f[u.r])}%`); if (old !== c.r) say(G, c.owner, `${G.nations[u.owner].name}의 선교사가 ${c.name}의 믿음을 바꿨습니다`); }
     if (u.n <= 0) kill(G, u); else if (c.f[u.r] >= 90) u.mission = 0;
   }
 }
@@ -100,7 +100,7 @@ export function religionTick(G) { // 5초에 한 번: 가까운 도시와 교역
 }
 export function tally(G) { // 종교 승리는 도시 3분의 2 이상이 믿는 국가 수로 센다. 국교(s.r)는 국가가 고른 종교고, 믿는 도시가 모두 사라지면 없어진다
   for (const r of G.religions) r.n = r.c = 0;
-  G.S.forEach((s, p) => { if (!s.alive) return; const cs = citiesOf(G, p), n = G.religions.map(() => 0); for (const c of cs) if (c.r >= 0) { n[c.r]++; G.religions[c.r].c++; } const r = n.findIndex(v => v > cs.length / 2); if (r >= 0 && n[r] >= cs.length * FAITH_CITY) G.religions[r].n++; if (r !== s.maj) { s.maj = r; if (r >= 0 && r !== s.creed) say(G, p, `도시 절반이 ${G.religions[r].icon} ${G.religions[r].name} 믿음. 종교 화면에서 국교로 정할 수 있습니다`); }
+  G.S.forEach((s, p) => { if (!s.alive) return; const cs = citiesOf(G, p), n = G.religions.map(() => 0); for (const c of cs) if (c.r >= 0) { n[c.r]++; G.religions[c.r].c++; } const r = n.findIndex(v => v > cs.length / 2); if (r >= 0 && n[r] >= cs.length * FAITH_CITY) G.religions[r].n++; if (r !== s.maj) { s.maj = r; if (r >= 0 && G.religions[r].p !== p && G.S[G.religions[r].p].met.has(p)) say(G, G.religions[r].p, `${G.nations[p].name}: 도시 절반이 우리 종교 ${G.religions[r].icon} ${G.religions[r].name} 믿음`); if (r >= 0 && r !== s.creed) say(G, p, `도시 절반이 ${G.religions[r].icon} ${G.religions[r].name} 믿음. 종교 화면에서 국교로 정할 수 있습니다`); }
     if (s.creed >= 0 && !n[s.creed]) { say(G, p, `${G.religions[s.creed].name}: 믿는 도시가 없어 무교가 됐습니다`); s.creed = -1; } if (s.creed !== s.r) { s.r = s.creed; remod(G, p); say(G, p, s.r >= 0 ? `국교: ${G.religions[s.r].icon} ${G.religions[s.r].name}` : '이제 무교 국가입니다'); } });
 }
 function judge(G) {
