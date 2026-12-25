@@ -669,7 +669,7 @@ test('배는 군단이 아니라 도시에서 직접 뽑고, 정찰병과 개척
 test('쉬움 AI는 자원은 같지만 도시와 군대를 보통보다 훨씬 적게 갖춘다', () => {
   const at = lv => { const G = createGame({ ...opt('lv'), players: 8, ai: Array(8).fill(lv) }); for (let i = 0; i < 660 * SEC; i++) { step(G); runAI(G, () => true); } return [G.cities.length, G.units.filter(u => UNITS[u.kind].str && u.kind !== 'scout').length]; }; const [ec, ea] = at(0), [nc, na] = at(1); assert.ok(ec < nc * 0.85, `도시 ${ec}/${nc}`); assert.ok(ea < na * 0.75, `병력 ${ea}/${na}`);
 });
-test('휴대폰 기술 목록: 시대마다 모든 기술이 나오고, 연구할 수 있는 기술에는 연구하기 단추가 있다', async () => {
-  const { techList } = await import('../src/tree.js'), G = createGame(opt('tl')); for (let e = 0; e < 8; e++) { const html = techList(G, 0, e, ''); for (const t of TECHS) assert.equal(html.includes(`class="tk`) && html.includes(`data-t="${t.id}"`), t.era === e); }
-  const html = techList(G, 0, -1, 'fire'); for (const t of TECHS.filter(t => !techProblem(G, 0, t.id))) assert.ok(html.includes(`"tech":"${t.id}"`)); assert.ok(html.includes('기념비'));
+test('휴대폰 기술 화면도 이어진 그림이다: 모든 기술과 선이 나오고, 시대 단추와 연구하기 단추가 있다', async () => {
+  const { techHtml, TREE_LINES } = await import('../src/tree.js'), G = createGame(opt('tl')), html = techHtml(G, 0, 'fire', true, '', true); for (const t of TECHS) assert.ok(html.includes(`class="node`) && html.includes(`data-t="${t.id}"`), t.id);
+  assert.equal(html.split('<path ').length - 1, TREE_LINES.length); for (let e = 0; e < 8; e++) assert.ok(html.includes(`data-ui="te:${e}"`) && html.includes(`data-era="${e}"`)); assert.ok(html.includes('"tech":"fire"')); assert.ok(!techHtml(G, 0, 'fire', false).includes('data-ui="te:'));
 });
