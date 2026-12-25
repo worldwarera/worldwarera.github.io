@@ -1,5 +1,5 @@
 // 군단, 전투, 내정, 사건 화면
-import { UNITS, BUILDINGS, health, maxHp } from './data.js';
+import { UNITS, BUILDINGS, EFFECTS, health, maxHp } from './data.js';
 import { SEC, LINES, atWar, citiesOf, has, hasResource, itemCost, itemOf, itemRate, resting, broke } from './sim.js';
 import { distance } from './hex.js';
 import { flagSvg } from './flags.js';
@@ -67,7 +67,7 @@ export function moodHtml(G, me, c) { // 도시 창의 민심과 역할
 }
 export function homeHtml(G, me) {
   const s = G.S[me], cs = citiesOf(G, me).slice().sort((a, b) => (a.joy ?? 0) - (b.joy ?? 0)), count = [0, 1, 2].map(m => cs.filter(c => moodOf(c) === m).length), line = (c, k, name) => { const l = LINES[k], key = c[l.q][0]; return key ? `<span><small>${name}</small> ${itemOf(key).def.name} <small>${clock((itemCost(G, me, key) - c[l.p]) / Math.max(1e-6, itemRate(G, c, key)))}${c[l.q].length > 1 ? `, 뒤에 ${c[l.q].length - 1}개` : ''}</small></span>` : `<span class="void"><small>${name}</small> 비어 있음</span>`; };
-  return `${supportHtml(G, me)}${s.ev ? `<div class="evbox">${eventHtml(G, me)}</div>` : ''}<p class="lead">도시 ${cs.length}곳: ${FACE[2]} 만족 ${count[2]}, ${FACE[1]} 보통 ${count[1]}, ${FACE[0]} 불만 ${count[0]}. 불만이 3분 이어지면 반란이 일어납니다.</p>
+  return `${supportHtml(G, me)}${s.ev ? `<div class="evbox">${eventHtml(G, me)}</div>` : ''}${s.buff?.length ? `<p class="buffs"><b>지금 받는 효과</b> ${s.buff.map(b => `<span class="${b.v > 0 ? 'good' : 'lose'}">${EFFECTS[b.k]} ${b.v > 0 ? '+' : '−'}${Math.round(Math.abs(b.v) * 100)}% <small>${clock((b.end - G.tick) / SEC)}</small></span>`).join('')}</p>` : ''}<p class="lead">도시 ${cs.length}곳: ${FACE[2]} 만족 ${count[2]}, ${FACE[1]} 보통 ${count[1]}, ${FACE[0]} 불만 ${count[0]}. 불만이 3분 이어지면 반란이 일어납니다.</p>
   <div class="towns">${cs.map(c => { const left = riotLeft(c), why = sootheProblem(G, me, c), worst = moodWhy(G, c).filter(x => x[1] < 0).sort((a, b) => a[1] - b[1]).slice(0, 2).map(x => x[0]).join(', '); return `<article class="m${moodOf(c)}"><header><b>${c.capital ? '★ ' : ''}${esc(c.name)}</b><small>인구 ${c.pop}</small>${moodTag(c)}<button data-ui="city:${c.id}">도시 보기</button></header>${c.riot ? '<p class="lose">반란 중</p>' : left ? `<p class="lose">${clock(left)} 뒤 반란</p>` : ''}${moodOf(c) === 0 && !c.riot ? `<p><small>까닭: ${worst || '-'}</small> <button ${why ? 'disabled' : cmd({ t: 'soothe', city: c.id })}>달래기 <small>${why || `${icon('gold')}${n0(sootheCost(G, me, c))}`}</small></button></p>` : ''}<div class="works">${line(c, 'u', '유닛')}${line(c, 'b', '건물')}</div>${noRole(G, c) ? '<p class="lose">역할을 정해야 유닛과 건물을 만듭니다</p>' : ''}${roleHtml(G, me, c)}</article>`; }).join('')}</div>`;
 }
 // ---------- 사건과 군단의 물음 ----------

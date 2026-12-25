@@ -4,7 +4,7 @@ import { spareAll, countRes, army } from './diplomacy.js';
 import { dress } from './names.js';
 import { UNITS, KINDS } from './data.js';
 import { rebelSlot } from './home.js';
-const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'tax', 'vows', 'revolt', 'quit', 'ban', 'banAt', 'pray', 'move', 'moveAt', 'base', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'allyEnd', 'sup', 'speechAt', 'prep', 'passEnd', 'leave', 'corps', 'ev'];
+const r1 = v => Math.round(v * 10) / 10, STATES = ['era', 'gov', 'chaos', 'project', 'research', 'r', 'feast', 'lord', 'tie', 'unrest', 'tax', 'vows', 'revolt', 'quit', 'ban', 'banAt', 'pray', 'move', 'moveAt', 'base', 'creed', 'maj', 'creedAt', 'rise', 'cause', 'imp', 'gpm', 'goal', 'rally', 'act', 'allyEnd', 'sup', 'speechAt', 'prep', 'passEnd', 'leave', 'corps', 'ev', 'buff'];
 
 // sent: 이 참가자에게 마지막으로 보낸 것의 기록. full이면 느린 정보(돈, 기술, 외교)까지 담는다
 export function snapshotFor(G, p, sent, full = true) {
@@ -20,7 +20,7 @@ export function snapshotFor(G, p, sent, full = true) {
     s.m = { gold: r1(S.gold), sci: r1(S.sci), cul: r1(S.cul), faith: r1(S.faith), inc: S.inc, pol: S.pol, techs: [...S.techs], ally: [...S.ally], trade: [...S.trade], since: S.since, pass: [...S.pass] };
     for (const k of STATES) s.m[k] = S[k]; s.m.rel = S.rel.map(Math.round);
     s.n = G.S.map((o, i) => i === p || S.met.has(i) ? [+o.alive, o.era, o.gov, score(G, i), Math.round(o.rel[p] ?? 0), Math.round(o.cul), o.project, [...o.war], o.r, o.lord, o.tie, Math.round(o.unrest), o.tax, [...o.ally], [...o.trade], Math.floor(o.gold), Math.round(army(G, i)), spareAll(G, i), Math.floor(o.sci), Math.floor(o.faith), o.rel.map(Math.round), popOf(G, i), o.vows, o.revolt, o.lord === p ? o.base : null, o.lord === p ? countRes(G, i) : null, +o.ban, +o.pass.has(p), o.passEnd[p] ?? 0] : [+o.alive]);
-    s.v = [G.relWin, G.razed ?? 0]; s.d = [G.offers.filter(o => o.from === p || o.to === p || o.need?.includes(p)), G.deals.filter(d => d.a === p || d.b === p), (G.pleas ?? []).filter(x => x.to === p || x.from === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
+    s.v = [G.relWin, G.razed ?? 0, G.space ?? []]; s.d = [G.offers.filter(o => o.from === p || o.to === p || o.need?.includes(p)), G.deals.filter(d => d.a === p || d.b === p), (G.pleas ?? []).filter(x => x.to === p || x.from === p)]; s.g = [G.religions, G.cities.filter(c => c.f.length && G.known[p].has(c.id)).map(c => [c.id, ...c.f.map(Math.round)])]; if (G.over) s.o = G.over;
   }
   return s;
 }
@@ -41,7 +41,7 @@ export function applySnapshot(G, me, s) {
   }
   const by = new Map(G.cities.map(c => [c.id, c])); for (const c of G.cities) { c.work = null; c.broke = c.ring = c.riot = false; } for (const [id, f] of s.z ?? []) { const c = by.get(id); if (c) { c.broke = !!(f & 1); c.ring = !!(f & 2); c.riot = !!(f & 4); } } for (const [id, hp, w, tile, k] of s.h) { const c = by.get(id); if (!c) continue; c.hp = hp; if (w) c.work = { id: w, tile, k: k / 100, wait: false }; }
   if (s.q) for (const [id, queue, progress, food, rally, at, y, bq, bp, own] of s.q) { const c = by.get(id); if (c) { Object.assign(c, { queue, progress, food, rally, at, bq, bp }); if (own) [c.role, c.roleAt, c.joy, c.lift, c.anger, c.soothed, c.calm, c.boom, c.halt] = own.map(v => v ?? undefined); if (y) c.y = y; else recalc(G, c); } }
-  if (s.d) [G.offers, G.deals, G.pleas] = s.d; if (s.v) [G.relWin, G.razed] = s.v; if (s.g) for (const [id, ...f] of s.g[1]) { const c = by.get(id); if (c) c.f = f; } if (s.o) G.over = s.o;
+  if (s.d) [G.offers, G.deals, G.pleas] = s.d; if (s.v) [G.relWin, G.razed, G.space] = s.v; if (s.g) for (const [id, ...f] of s.g[1]) { const c = by.get(id); if (c) c.f = f; } if (s.o) G.over = s.o;
   G.fx.push(...s.f); G.tick = s.k; while (G.fx.length && G.fx[0][0] < G.tick - 2 * SEC) G.fx.shift(); updateFog(G, me);
 }
 // 참가자 화면: 다음 상태가 올 때까지 움직임을 이어서 그린다

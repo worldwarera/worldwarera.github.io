@@ -43,6 +43,7 @@ export const UNITS = {
   mech: { name: '기계화 보병', pack: 5, str: 115, hp: 260, rate: 1.2, hit: 0.7, speed: 1.5, sight: 3, cost: 300, tech: 'computer' },
   rocket: { name: '로켓포', pack: 4, str: 95, hp: 185, rate: 5, hit: 2.8, range: 3, siege: 3, speed: 1.2, sight: 2, cost: 320, tech: 'rocketry' },
   mbt: { name: '현대 전차', pack: 5, str: 145, hp: 340, rate: 2.2, hit: 1.3, speed: 1.8, sight: 3, cost: 380, tech: 'computer', res: 'oil' },
+  merchant: { name: '상선', str: 0, hp: 120, speed: 1.2, sight: 2, cost: 40, tech: 'sailing', dom: 'sea' }, // 교역로를 열면 저절로 나온다 (trade.js)
   missionary: { name: '선교사', str: 0, hp: 50, speed: 1.1, sight: 2, cost: 0, tech: 'ritual', faith: true }, // 신앙으로만 부른다
 };
 export const KINDS = Object.keys(UNITS);
@@ -139,10 +140,10 @@ const RES_NAME = { horse: '말', iron: '철', coal: '석탄', oil: '석유' }, S
   writing: [['교역로', '국경을 맞댄 두 나라 모두 금과 과학을 법니다'], ['자원, 지도 거래', '협상에서 주고받을 수 있습니다']], currency: [['나눠서 내는 거래', '정한 때마다 금을 주고받습니다']],
   kingship: [['동맹', '유효기한을 정해 함께 보고 함께 지킵니다. 세 나라까지'], ['보호국', '협박하거나 평화 협상에서 요구해 보호국으로 둡니다'], ['도시 넘기기, 함께 전쟁', '협상에서 요구할 수 있습니다']],
   ritual: [['종교 만들기', '신앙을 모아 교리를 골라 만듭니다. 교리마다 좋은 점과 대가가 있습니다'], ['포교금지령', '우리 군대가 영토에 들어온 다른 종교의 선교사를 처형합니다']], theology: [['종교 개혁', '우리 종교에 교리를 하나 더합니다']],
-  sailing: [['먼 나라와 교역로', '우리 배가 그 나라 영토에 닿으면 국경이 떨어져 있어도 열 수 있습니다'], ['바다 건너기', '육군과 개척자, 선교사는 배에 타야만 바다를 건넙니다. 갤리선 한 척에 5기까지 탑니다']], navigation: [['먼바다 건너기', '배가 깊은 바다로도 나갑니다. 범선 한 척에 10기까지 탑니다'], ['식민지', '협박하거나 평화 협상에서 요구해 식민지로 삼고, 그 도시에서 직접 만듭니다']],
+  sailing: [['먼 나라와 교역로', '두 나라 가운데 한쪽에 항해술과 항구(또는 바닷가 도시)가 있으면 국경이 떨어져 있어도 열 수 있습니다. 상선은 저절로 나옵니다'], ['바다 건너기', '육군과 개척자, 선교사는 배에 타야만 바다를 건넙니다. 갤리선 한 척에 5기까지 탑니다']], navigation: [['먼바다 건너기', '배가 깊은 바다로도 나갑니다. 범선 한 척에 10기까지 탑니다'], ['식민지', '협박하거나 평화 협상에서 요구해 식민지로 삼고, 그 도시에서 직접 만듭니다']],
 };
 function role(u) { // 유닛이 무엇을 잘하는지 한마디로
-  if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; const w = u.dom === 'sea' ? `바다에서 싸우고 육군 ${u.hold}부대를 태우는 배` : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
+  if (u.faith) return '신앙으로 불러 다른 도시에 종교를 전합니다'; if (u === UNITS.merchant) return '먼 나라와 교역로를 열면 저절로 나와 두 나라를 오갑니다. 따로 만들지 않습니다'; const w = u.dom === 'sea' ? `바다에서 싸우고 육군 ${u.hold}부대를 태우는 배` : u.dom === 'air' ? '하늘을 나는 빠른 폭격' : u.siege > 1 ? '도시를 부수는 데 아주 강함' : u.range ? '멀리서 공격' : u.speed >= 1.4 ? '아주 빠르게 움직임' : '앞에서 싸우고 도시를 빼앗음';
   return `${w}. ${u.str ? statText(Object.keys(UNITS).find(k => UNITS[k] === u)) : `체력 ${u.hp}`}${u.res ? `, ${RES_NAME[u.res]} 필요` : ''}`;
 }
 export function unlockList(id, text = d => d.text) {

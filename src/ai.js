@@ -208,7 +208,7 @@ function diplomacy(G, p, m, do_) {
   const s = G.S[p], st = m.style, met = [...s.met].filter(o => G.S[o].alive), mine = power(G, p), e = 1 + s.era, wealth = Math.max(0, s.gold - 30 * e);
   for (const x of G.offers.filter(x => x.to === p && waitsFor(x, p) && G.tick - x.at > (2 + x.id % 3) * m.lv.slow * SEC)) { // 받은 제안: 이득이면 수락, 조금 모자라면 역제안, 아니면 거절
     const v = offerProblem(G, x.from, p, x) ? -1e9 : judge(G, p, x); if (v >= 0) { do_({ t: 'answer', id: x.id, yes: true }); continue; }
-    const c = v > -1e8 && counterOf(G, p, x, v); const fair = c && judge(G, x.from, { ...cleanDeal(c), from: p, to: x.from, turn: x.turn + 1 }) >= -25 * e; if (!fair || sendOffer(G, p, x.from, { ...c, re: x.id }, x.turn + 1)) do_({ t: 'answer', id: x.id });
+    const c = v > -1e8 && counterOf(G, p, x, v); const fair = c && (x.ask?.by === p || judge(G, x.from, { ...cleanDeal(c), from: p, to: x.from, turn: x.turn + 1 }) >= -25 * e); if (!fair || sendOffer(G, p, x.from, { ...c, re: x.id }, x.turn + 1)) do_({ t: 'answer', id: x.id });
   }
   for (const x of G.offers.filter(x => x.to !== p && waitsFor(x, p) && G.tick - x.at > (3 + x.id % 4) * m.lv.slow * SEC)) do_({ t: 'answer', id: x.id, yes: agrees(G, p, x) }); // 동맹이 맺으려는 평화에 동의할지
   if (every(G, m, 'deals', 20)) for (const d of G.deals.slice()) if ((d.a === p || d.b === p) && d.term < 0) { const o = d.a === p ? d.b : d.a; if (s.rel[o] < -30 || dealValue(G, p, d) < -90 * e) do_({ t: 'quitdeal', id: d.id }); } // 끝이 없는 거래는 손해가 되면 끊는다
@@ -273,7 +273,7 @@ export function sensible(G, p, o, raw, wealth) {
   while (v < 0 && d.want.pg > 5) { d.want.pg -= 5; v = judge(G, o, view()); }
   if (v < 0 && !d.threat && wealth > 0) { d.give.gold += Math.min(Math.floor(wealth * 0.5), Math.ceil(-v * 1.1 / 5) * 5); v = judge(G, o, view()); }
   if (v < 0 || offerProblem(G, p, o, view()) || d.pact.includes('peace') && deciders(G, view()).some(i => i !== o && bot(i) && !agrees(G, i, view()))) return null; if (d.threat || d.pact.some(k => k !== 'route' && k !== 'ally')) return d;
-  return judge(G, p, { ...d, give: d.want, want: d.give, from: o, to: p, turn: 0 }) >= -10 * e ? d : null;
+  return judge(G, p, { ...d, give: d.want, want: d.give, from: o, to: p, turn: 0 }) >= 0 ? d : null;
 }
 const cities_ = (G, p) => G.cities.reduce((n, c) => n + (c.owner === p), 0);
 function pickFront(G, p, cities, army, m) {

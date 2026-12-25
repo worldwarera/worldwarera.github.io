@@ -2,7 +2,7 @@ import { mayPass, prepLeft, whyBattle, foesOf } from '../src/war.js';
 import { TYPES as KINDS, SIZES as HOWMANY, troops, firstCorps, recruits } from '../src/corps.js';
 import { frontOf, rowOf } from '../src/front.js';
 import { EVENTS, fill, rebelsOf, moodWhy } from '../src/home.js';
-import { citiesOf } from '../src/sim.js';
+import { citiesOf } from '../src/sim.js'; import { lane } from '../src/trade.js';
 import { corpsHtml, homeHtml, eventHtml, roleAsk, legionsHtml } from '../src/warui.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { held, heldLeft, capNeed, cityMax, sitesOf, onTile, worksOf, cityKeep, upkeep, createGame as newGame, step, command, cleanOpts, techProblem, buildProblem, score, atWar, remod, recalc, MIN_NATIONS, SEC, updateFog, addUnit, canEnter, techPath, transferCity, indexUnits, findPath } from '../src/sim.js';
@@ -136,7 +136,7 @@ test('협상: 양을 정한 거래, 거절, 역제안, 협박', () => {
   assert.equal(command(G, 0, { ...none, threat: true, want: { gold: 20 } }), ''); command(G, 1, { t: 'answer', id: G.offers.at(-1).id }); assert.ok(G.S[0].cause[1] > G.tick); assert.notEqual(command(G, 0, { ...none, threat: true, want: { gold: 20 } }), '');
 });
 test('협상: 한 번, 주기, 끊을 때까지, 연장, 어기기', () => {
-  const G = pair('term'); for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 5000; } const deal = more => { assert.equal(command(G, 0, { t: 'offer', to: 1, ...more }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); }, paid = sec => { const u = G.S[1].gold, base = G.S[1].inc.gold; let sum = 0, last = u; for (let i = 0; i < sec * SEC; i++) { step(G); if (G.S[1].gold - last > 50) sum++; last = G.S[1].gold; } return sum; };
+  const G = pair('term'); G.noEvents = true; for (const p of [0, 1]) { grant(G, p, 3); G.S[p].gold = 5000; } const deal = more => { assert.equal(command(G, 0, { t: 'offer', to: 1, ...more }), ''); assert.equal(command(G, 1, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); }, paid = sec => { const u = G.S[1].gold, base = G.S[1].inc.gold; let sum = 0, last = u; for (let i = 0; i < sec * SEC; i++) { step(G); if (G.S[1].gold - last > 50) sum++; last = G.S[1].gold; } return sum; };
   deal({ term: 0, give: { gold: 100, pg: 90, res: { wheat: 1 } } }); assert.equal(G.deals.length, 0); // 한 번에 끝나는 거래에는 주기가 없다
   const g = G.S[1].gold; deal({ term: 120, per: 30, give: { pg: 90 } }); assert.equal(G.S[1].gold, g + 90); assert.equal(paid(130), 3); assert.equal(G.deals.length, 0); // 모두 네 번
   deal({ term: -1, per: 60, give: { pg: 90 } }); assert.equal(paid(400), 6); const d = G.deals[0]; assert.ok(d); deal({ term: 600, per: 60, ext: d.id, give: { pg: 60 } }); assert.equal(G.deals.length, 1); assert.equal(G.deals[0].term, 600);
@@ -369,9 +369,33 @@ test('전쟁은 적대적인 사이에서만 선포한다', () => {
   const G = world('mood'); G.S[1].rel[0] = G.S[0].rel[1] = 10; assert.match(command(G, 0, { t: 'war', to: 1 }), /적대적/); assert.notEqual(command(G, 0, { t: 'denounce', to: 1 }), ''); G.S[1].rel[0] = -11; assert.equal(command(G, 0, { t: 'war', to: 1 }), ''); assert.ok(atWar(G, 0, 1));
   G.S[2].rel[0] = 60; assert.equal(command(G, 0, { t: 'offer', to: 2, threat: true, want: { gold: 500 } }), ''); command(G, 2, { t: 'answer', id: G.offers.at(-1).id, yes: false }); assert.equal(command(G, 0, { t: 'war', to: 2 }), ''); // 거절당한 협박은 바로 적대적이 된다
 });
-test('교역로는 국경을 맞대거나 배가 닿은 국가와만 연다', () => {
-  const G = world('sea'), offer = (a, b) => command(G, a, { t: 'offer', to: b, pact: ['route'] }); assert.match(offer(0, 1), /국경/); const c = G.cities.find(c => c.owner === 1), sea = G.map.terrain.findIndex((_, t) => isWater(G.map, t) && G.owner[t] < 0); assert.ok(sea >= 0); G.owner[sea] = 1; c.territory.push(sea);
-  const ship = addUnit(G, 'galley', 0, neighbors(G.map, sea).find(t => isWater(G.map, t)) ?? sea); indexUnits(G); assert.equal(offer(0, 1), ''); G.offers = []; ship.hp = 0; assert.notEqual(offer(0, 1), ''); link(G, 0, 1); assert.equal(offer(0, 1), '');
+test('교역로는 국경이나 바닷길로 이어진 국가와만 열고, 바닷길에는 상선 한 척이 저절로 오간다', () => {
+  let G, a, b; for (const seed of ['r1', 'r2', 'r3', 'r4', 'r5']) { G = createGame({ ...opt(seed), type: 'isles' }); G.noEvents = true; G.S.forEach((s, i) => { grant(G, i, 5); s.gold = 9000; G.S.forEach((_, j) => i !== j && s.met.add(j)); }); for (const c of G.cities) { if (!c.b.includes('harbor')) c.b.push('harbor'); recalc(G, c); } [a, b] = G.S.flatMap((_, a) => G.S.map((_, b) => [a, b])).find(([a, b]) => a !== b && lane(G, a, b)?.length > 3) ?? []; if (b !== undefined) break; } assert.ok(b !== undefined);
+  const offer = () => command(G, a, { t: 'offer', to: b, pact: ['route'] }), only = l => { for (const s of [a, b]) l ? G.S[s].techs.add('sailing') : G.S[s].techs.delete('sailing'); G.lanes = new Map(); };
+  only(false); assert.match(offer(), /국경/); only(true); assert.equal(offer(), ''); assert.equal(command(G, b, { t: 'answer', id: G.offers.at(-1).id, yes: true }), ''); assert.ok(G.S[a].trade.has(b));
+  const ships = () => G.units.filter(u => u.kind === 'merchant'); run(G, 4); assert.equal(ships().length, 1); const [u] = ships(), was = u.tile; run(G, 25); assert.equal(ships().length, 1); assert.ok(u.tile !== was); assert.match(buildProblem(G, G.cities.find(c => c.owner === a), 'u:merchant'), /./);
+  G.S[a].trade.delete(b); G.S[b].trade.delete(a); run(G, 4); assert.equal(ships().length, 0);
+  const H = world('sea'); link(H, 0, 1); assert.equal(command(H, 0, { t: 'offer', to: 1, pact: ['route'] }), ''); // 국경이 닿으면 배가 없어도 된다
+});
+test('AI는 협박의 대가로 푼돈을 받고 물러나지 않는다', () => {
+  const G = createGame(opt('cheap')); G.noEvents = true; for (const p of [0, 1]) { grant(G, p, 4); G.S[p].gold = 3000; G.S[p].met.add(1 - p); } const cap = G.cities.find(c => c.owner === 1); for (let i = 0; i < 12; i++) addUnit(G, 'swordsman', 1, cap.tile); indexUnits(G);
+  const ask = want => { G.offers = []; G.S[1].scared = {}; G.S[0].rel[1] = G.S[1].rel[0] = 0; const why = command(G, 1, { t: 'offer', to: 0, threat: true, ...want }); assert.equal(why, ''); return G.offers.at(-1); }, back = (x, gold) => { assert.equal(command(G, 0, { t: 'offer', to: 1, re: x.id, give: { gold } }), ''); return judge(G, 1, G.offers.at(-1)); };
+  for (const want of [{ want: { gold: 400 } }, { pact: ['protect'] }]) { for (const gold of [10, 100]) assert.ok(back(ask(want), gold) < 0, JSON.stringify(want) + gold); assert.ok(back(ask(want), 2500) >= 0); }
+  let x = ask({ want: { gold: 400 } }); back(x, 10); x = G.offers.at(-1); assert.equal(command(G, 1, { t: 'offer', to: 0, re: x.id, want: { gold: 300 } }), ''); assert.ok(back(G.offers.at(-1), 20) < 0); // 흥정이 이어져도 처음 요구를 잊지 않는다
+});
+test('사건은 어느 쪽을 골라도 무언가 달라지고, 잠깐 효과는 시간이 지나면 끝난다', () => {
+  const G = world('choice'); run(G, 1); for (const id in EVENTS) for (const k of ['yes', 'no']) assert.ok(EVENTS[id][k][1](fill(G, { id, city: G.cities[0].id, o: 1, gain: 50, cost: 50, list: [G.cities[0].id] }), G).length > 3, id + k);
+  G.noEvents = true; const s = G.S[0], look = () => JSON.stringify([Math.round(s.gold), Math.round(s.sci), Math.round(s.cul), Math.round(s.faith), s.buff, G.units.length, G.S.map(x => x.rel.map(Math.round)), s.sup, G.cities.map(c => [c.pop, c.joy, c.boom, c.halt, c.f])]), base = structuredClone({ ...G, rng: 0, at: 0 });
+  for (const id of ['caravan', 'drill', 'taxes', 'workshop', 'legend']) for (const yes of [true, false]) { const old = look(); s.ev = { id, gain: 50, cost: 0, at: G.tick, end: G.tick + 1200 }; assert.equal(command(G, 0, { t: 'event', yes }), ''); assert.notEqual(look(), old, id + yes); }
+  assert.ok(s.buff.length); assert.ok(base); run(G, 302); assert.equal(s.buff.length, 0);
+});
+test('과학 승리: 준비와 발사를 모든 국가가 보고, 세 번째가 끝나면 이긴다', () => {
+  const G = world('space'); G.noEvents = true; const c = G.cities.find(c => c.owner === 0), far = 4; for (const t of TECHS) G.S[0].techs.add(t.id); G.S[0].era = 7; for (const s of G.S) s.met.clear(); command(G, 0, { t: 'role', city: c.id, role: 'work' });
+  for (const [i, id] of ['satellite', 'moon', 'colony'].entries()) {
+    for (const l of G.events) l.length = 0; assert.equal(command(G, 0, { t: 'build', city: c.id, item: 'p:' + id }), ''); run(G, 2); assert.equal(G.space[0].p, 0); assert.equal(G.space[0].n, i); assert.ok(G.space[0].k >= 0 && G.space[0].left > 0); assert.ok(c.territory.includes(G.space[0].tile) && G.space[0].tile !== c.tile);
+    const snap = JSON.parse(JSON.stringify(snapshotFor(G, far, {}, true))); assert.equal(snap.v[2][0].p, 0); assert.ok(G.events[far].some(e => e.k === 'space' && e.step === i)); c.bp = 1e6; run(G, 1); assert.ok(G.events[far].some(e => e.k === 'launch' && e.step === i)); assert.equal(G.S[0].project, i + 1);
+  }
+  assert.deepEqual(G.over, { p: 0, how: 'science' });
 });
 const dock = (G, n, not) => isWater(G.map, n) && neighbors(G.map, n).some(x => x !== not && isPassable(G.map, x) && G.owner[x] < 0); // 배를 대고 내릴 땅이 있는 바다
 test('배는 선교사를 태우고, 평화로운 다른 나라 도시 옆에 내려 전도한다', () => {

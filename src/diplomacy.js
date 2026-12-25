@@ -7,7 +7,7 @@ import { distance, within } from './hex.js';
 import { beside } from './squad.js';
 import { roads } from './corps.js';
 import { PREP, LEAVE, expel, foesOf } from './war.js';
-import { SEC, RATE, held, runs, citiesOf, has, fighter, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeProblem, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
+import { bordering, SEC, RATE, held, runs, citiesOf, has, fighter, atWar, say, sayAll, remod, recalc, power, score, tradeSlots, routeProblem, routeIncome, addUnit, indexUnits, updateFog, transferCity, cityMax } from './sim.js';
 
 export const OFFER_TIME = 60, ALLY_BLOC = 3, REVOLT = { protect: 30, colony: 50 }
 // 조공: 버는 금, 과학, 문화, 신앙의 몇 %와 자원 몇 개를 바칠지 종주국이 직접 정한다. 무거울수록 독립심이 빨리 자란다
@@ -162,8 +162,8 @@ export function offerProblem(G, from, to, d, who = from) {
 export function sendOffer(G, p, o, raw, turn = 0) {
   const d = cleanDeal(raw), why = gateProblem(G, p, d) || offerProblem(G, p, o, d); if (why) return why;
   if (d.threat && (G.S[p].scared?.[o] ?? 0) > G.tick) return `${Math.ceil((G.S[p].scared[o] - G.tick) / SEC)}초 뒤에 다시 협박할 수 있습니다`; if (d.threat) (G.S[p].scared ??= {})[o] = G.tick + 180 * SEC;
-  const bully = G.offers.find(x => x.id === raw.re && x.threat && x.from === o && x.to === p); G.offers = G.offers.filter(x => !(x.from === p && x.to === o || x.id === raw.re)); G.offers.push({ id: G.nextId++, from: p, to: o, ...d, turn, at: G.tick, end: G.tick + OFFER_TIME * SEC, ok: [] }); const x = G.offers.at(-1); x.need = deciders(G, x);
-  if (bully) { x.calm = G.S[p].rel[o]; defy(G, bully); say(G, p, `협박을 들어주지 않아 ${G.nations[o].name}, 우리는 적대적인 사이가 됐습니다. 역제안이 받아들여지면 풀립니다`); }
+  const prev = G.offers.find(q => q.id === raw.re && [q.from, q.to].includes(p) && [q.from, q.to].includes(o)), bully = G.offers.find(x => x.id === raw.re && x.threat && x.from === o && x.to === p); G.offers = G.offers.filter(x => !(x.from === p && x.to === o || x.id === raw.re)); G.offers.push({ id: G.nextId++, from: p, to: o, ...d, turn, at: G.tick, end: G.tick + OFFER_TIME * SEC, ok: [] }); const x = G.offers.at(-1); x.need = deciders(G, x); if (prev?.ask) x.ask = prev.ask; // 값을 여러 번 주고받아도 처음 요구는 잊지 않는다
+  if (bully) { x.ask = { by: o, want: bully.want, pact: bully.pact, calm: G.S[p].rel[o] }; defy(G, bully); say(G, p, `협박을 들어주지 않아 ${G.nations[o].name}, 우리는 적대적인 사이가 됐습니다. 역제안이 받아들여지면 풀립니다`); }
   for (const i of x.need) if (i !== o) say(G, i, `${G.nations[p].name}, ${G.nations[o].name} 평화 협상에 우리의 동의가 필요합니다`);
   if (turn) say(G, o, react(G, G.offers.at(-1), p, 'maybe', '그 조건은 아쉽습니다. 이렇게 하면 어떻습니까?'));
   say(G, o, `${G.nations[p].name}의 ${turn ? '역제안' : d.threat ? '협박' : '제안'}: ${brief(G, G.offers.at(-1), o)}`); return '';
@@ -179,7 +179,7 @@ function veto(G, x, p, late = false) { // 동맹 가운데 한 나라라도 거�
 }
 function refuse(G, x, late = false) {
   const n = G.S[x.from].snub; n[x.to] = Math.min(5, (n[x.to] ?? 0) + 1); // 거절당할수록 AI는 더 뜸하게 제안한다
-  G.offers = G.offers.filter(o => o !== x); if (!late || G.S[x.to].alive) say(G, x.from, react(G, x, x.to, 'no', x.threat ? '협박에 굴하지 않겠습니다' : late ? '제안에 답하지 않았습니다' : x.pact.includes('peace') ? '아직 싸움을 멈출 생각이 없습니다' : x.pact.includes('ally') ? '아직 동맹을 맺을 사이가 아닙니다' : '그 조건으로는 받아들일 수 없습니다'));
+  G.offers = G.offers.filter(o => o !== x); if (!late || G.S[x.to].alive) say(G, x.from, react(G, x, x.to, 'no', x.threat ? '협박에 굴하지 않겠습니다' : x.ask?.by === x.to && !late ? '그 정도로는 물러나지 않겠습니다' : late ? '제안에 답하지 않았습니다' : x.pact.includes('peace') ? '아직 싸움을 멈출 생각이 없습니다' : x.pact.includes('ally') ? '아직 동맹을 맺을 사이가 아닙니다' : '그 조건으로는 받아들일 수 없습니다'));
   if (x.threat) defy(G, x);
 }
 function defy(G, x) { // 협박을 거절하거나 역제안으로 맞서면 바로 적대적인 사이가 된다
@@ -205,7 +205,7 @@ function seal(G, x) { // 합의한 것을 모두 실행한다
   if (pact.includes('route')) { A.trade.add(b); B.trade.add(a); } if (pact.includes('ally')) { const more = A.ally.has(b); A.allyEnd[b] = B.allyEnd[a] = G.tick + x.aterm * SEC; A.warned[b] = B.warned[a] = false; A.ally.add(b); B.ally.add(a); updateFog(G, a); updateFog(G, b); tellAll(G, `${G.nations[a].name}, ${G.nations[b].name} 동맹${more ? ' 연장' : ''}`, a, b); }
   if (pact.includes('free')) setFree(G, A.lord === b ? a : b, '독립 인정'); if (pact.includes('protect')) bind(G, a, b, 'protect'); if (pact.includes('submit')) bind(G, b, a, 'protect'); if (pact.includes('colony')) bind(G, a, b, 'colony'); if (pact.includes('serve')) bind(G, b, a, 'colony');
   const w = (p, s) => s.gold + s.sci + s.faith + (s.pg + s.ps + s.pf) * payments(x) * 0.9 + Object.values(s.res).reduce((t, n) => t + n * 40 * e * span(x.term), 0) + (s.city !== null ? 400 : 0), like = (p, o, v) => { G.S[p].rel[o] = Math.max(-100, Math.min(100, G.S[p].rel[o] + v)); }; // 후하게 줄수록 호감이 오른다
-  if (x.calm !== undefined) { A.rel[b] = Math.max(A.rel[b], x.calm); delete B.cause[a]; } // 협박에 맞선 역제안이 받아들여지면 풀린다
+  if (x.ask) { const by = x.ask.by, him = by === a ? b : a; G.S[him].rel[by] = Math.max(G.S[him].rel[by], x.ask.calm); delete G.S[by].cause[him]; } // 협박에 맞선 역제안이 받아들여지면 풀린다
   if (x.threat) { const r = B.rel[a]; like(b, a, -25); if (r >= HOSTILE) B.rel[a] = Math.max(HOSTILE, B.rel[a]); /* 요구를 들어준 것만으로는 적대적이 되지 않는다 */ say(G, a, react(G, x, b, 'yes', '협박에 굴복했습니다. 요구를 들어주겠습니다')); } else { const g = w(a, give), h = w(b, want); like(b, a, 4 + Math.max(-4, Math.min(16, (g - h) / (12 * e)))); like(a, b, 4 + Math.max(-4, Math.min(16, (h - g) / (12 * e)))); for (const [l, u, v] of [[a, b, g - h], [b, a, h - g]]) if (G.S[u].lord === l && v > 0) G.S[u].unrest = Math.max(0, G.S[u].unrest - Math.min(20, v / (8 * e))); say(G, a, react(G, x, b, 'yes', YES[pact.find(k => YES[k])] ?? '좋은 거래입니다. 받아들이겠습니다')); }
 }
 function pay(G, d) { // 정한 때마다 서로 준다. 어느 한쪽이 못 주면 거래가 깨진다
@@ -349,15 +349,26 @@ function sideValue(G, p, o, s, get, x) { // p가 받으면 get
   for (const k in s.res) { const r = resInfo(k), one = sum(r.yield) * 22 * (0.6 + e * 0.4), war = Object.values(UNITS).some(u => u.res === k && has(G, p, u.tech)); v += one * s.res[k] * (get ? 1.3 : 1) * span(x.term) + (war && (get ? !hasAny(G, p, k) : spare(G, p, k) - s.res[k] < 1) ? 70 * e : 0); } return v;
 }
 const hasAny = (G, p, k) => (countRes(G, p)[k] ?? 0) + (G.S[p].imp[k] ?? 0) > 0;
+const perMin = (G, i) => Math.max(0, (G.S[i].inc?.gold ?? 0) * 60);
+// 협박한 쪽 p가 처음 요구한 것의 값. 돈으로 때우려는 역제안은 이 값과 견준다
+export function askWorth(G, p, o, ask) {
+  const e = era1(G, p), t = G.S[o]; let v = sideValue(G, p, o, ask.want, true, { term: 0, per: 60 }); if (ask.pact.includes('protect') || ask.pact.includes('colony')) { const colony = ask.pact.includes('colony'), tax = TAX[colony ? 'colony' : 'protect']; v += perMin(G, o) * 10 * tax.gold / 100 + (t.inc?.sci ?? 0) * 600 * tax.sci / 100 + (colony ? 420 : 260) * e; } return v;
+}
+// 두 나라가 정말 부딪히면 어느 쪽이 센지. 동맹의 힘을 보태고, 이미 다른 전쟁에 묶인 힘은 덜어 낸다
+export function muscle(G, p, o) {
+  const force = (i, foe) => (army(G, i) + [...G.S[i].ally].filter(a => a !== foe && G.S[a].alive).reduce((n, a) => n + army(G, a) * 0.5, 0) + (G.S[i].lord >= 0 && G.S[i].lord !== foe ? army(G, G.S[i].lord) * 0.6 : 0)) * (foesOf(G, i).some(f => f !== foe) ? 0.7 : 1); return (force(p, o) + 5) / (force(o, p) + 8);
+}
 export function judge(G, p, x) { // p: 제안을 받은 쪽
-  const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x) + Math.max(-30, rel) * 0.35 * e;
+  const o = x.from, s = G.S[p], e = era1(G, p), rel = s.rel[o], P = k => x.pact.includes(k), ratio = (army(G, o) + 5) / (army(G, p) + 8), war = atWar(G, p, o), t = (G.tick - (s.since[o] ?? 0)) / SEC; let v = sideValue(G, p, o, x.give, true, x) - sideValue(G, p, o, x.want, false, x); const paid = Math.max(0, sideValue(G, p, o, x.give, true, x)); // 친하다고 거저 주지는 않는다. 받는 값의 15%까지만 깎아 주고, 사이가 나쁘면 값을 더 부른다
+  v += rel >= 0 ? Math.min(rel * 0.35 * e, paid * 0.15 + 4 * e) : Math.max(-30, rel) * 0.5 * e; if (x.give.pg > 0 && x.give.pg * 60 / x.per > perMin(G, o) * 0.8 + G.S[o].gold / Math.max(1, x.term > 0 ? x.term / 60 : 8)) v -= x.give.pg * payments(x) * 0.5; /* 갚지 못할 약속은 깎아서 본다 */ if (!x.threat && !war && (hostile(G, p, o) || rivalOf(G, p) === o)) v -= sideValue(G, p, o, x.want, false, x) * 0.4; // 우리를 노리는 나라를 키워 주지 않는다
+  if (x.ask?.by === p) { const power = muscle(G, p, o), share = Math.max(0.5, Math.min(1, 0.5 + (power - 1.2) * 0.22)) * (foesOf(G, p).length ? 0.75 : 1); v -= Math.max(30 * e, askWorth(G, p, o, x.ask) * share); } // 힘이 셀수록 처음 요구에 가까운 값을 받아야 물러난다
   if (P('ease') || P('raise')) { const u = s.lord === o ? null : G.S[o].unrest; if (P('ease')) { const t = u === null ? s : G.S[o], cut = x.tax ? burden(taxOf(t)) - burden(x.tax) : 0; v += u === null ? cut * 4 * e : e * (-1.7 * cut + 90 * u / REVOLT[t.tie] + Math.max(0, rel - 15)); } if (P('raise')) v += u === null ? 250 * e : e * (-210 + 240 * u / 70 + Math.max(0, rel - 15)); }
   if (P('peace')) for (const c of occupied(G, p, o)) { const ours = c.was === p || G.S[c.was].lord === p, w = (200 + c.pop * 12) * e; v += !kept(G, x, c) ? ours ? w : -w * 0.8 : ours ? -w * 0.45 : w * 0.45; } // 점령지를 돌려받는지, 내주는지
   if (P('peace')) v += t < 150 ? -300 * e : (ratio > 0.8 ? 70 * e * Math.min(3, ratio) : 90 * e * (Math.min(1.6, t / 380) - 1)) + (s.sup < 40 ? (40 - s.sup) * 3 * e : 0); if (P('route')) v += rel < -15 ? -400 * e : 45 * e; const bond = P('ally') && commonFoe(G, p, o) ? 25 : 0; if (rivalOf(G, p) === o && !war && !x.threat) v -= 60 * e; // 함께 맞설 상대가 있으면 동맹을 더 쉽게 맺고, 너무 앞서가는 국가와는 거래를 꺼린다
   if (P('ally')) v += rel < (x.aterm > 600 ? 55 : 35) - bond ? -500 * e : (rel + bond - 40) * 5 * e + (ratio > 0.6 ? 40 * e : -40 * e);
   const yield_ = colony => { const danger = war || [...s.war].some(w => army(G, w) > army(G, p) * 1.4); return (ratio > 2.2 && (danger || x.threat) ? 160 * (ratio - 2.2) : ratio > 4 && rel > 20 ? -100 : -1200) * e - (colony ? 420 * e : 0); };
   if (P('protect')) v += yield_(false); if (P('colony')) v += s.lord === o ? -300 * e : yield_(true); if (P('submit')) v += 200 * e; if (P('serve')) v += 320 * e; if (P('free')) v += s.lord === o ? 400 * e : -420 * e * (1 - G.S[o].unrest / 140);
-  if (x.threat) v += ratio > 1.4 ? Math.min(3, ratio - 1.4) * 110 * e : -200 * e; return v;
+  if (x.threat) { const m = muscle(G, o, p), far = !bordering(G, p, o) && !G.units.some(u => u.owner === o && UNITS[u.kind].hold); v += m > 1.4 ? Math.min(3, m - 1.4) * 110 * e * (far ? 0.4 : 1) : -200 * e; } return v; // 동맹까지 셈하고, 쳐들어올 길이 없는 나라의 협박은 덜 무서워한다
 }
 // 동맹의 평화에 동의할지: 우리 도시를 잃은 채로는 거절하고, 크게 이기고 있으면 조금 더 싸우려 한다
 export function agrees(G, p, x) {

@@ -27,6 +27,7 @@ export function createEffects(hear = () => {}) { // hear(소리, x, z, 몇 초 �
   }
   return {
     geometries: Object.values(GEO), boom,
+    exhaust(root, x, y, z, k, wide) { for (let i = 0; i < k; i++) { const a = Math.random() * 6.3, r = wide ? 0.5 + Math.random() * 0.9 : 0.12; add(root, 'puff', i % 3 ? 'smoke' : 'fire', { a: [x, y, z], b: [x + Math.cos(a) * r, y + (wide ? 0.15 : -0.25), z + Math.sin(a) * r], life: wide ? 1.3 : 0.7, size: wide ? 2.6 : 1.5, puff: true }); } }, // 로켓이 뿜는 불과 연기
     clear() { list = []; },
     // from, to: 쏜 자리와 맞는 자리. 근접 무기는 맞붙은 자리에서 불꽃만 튄다
     attack(root, unit, kind, from, to, water) {

@@ -10,6 +10,7 @@ import { T, RESOURCES, isWater, edgeKey } from './mapgen.js';
 import { noise2, makeRng } from './rng.js';
 import { UNITS, health } from './data.js'; import { worksOf, ringOf } from './sim.js';
 import { flagCanvas } from './flags.js';
+import { rocketStages, padGeometry, flameGeometry } from './rocket.js';
 
 const COL = { [T.OCEAN]: '#27506b', [T.COAST]: '#c9b98a', [T.LAKE]: '#8fa27a', [T.GRASS]: '#6fa544', [T.PLAINS]: '#b5ab52', [T.DESERT]: '#e0c587', [T.TUNDRA]: '#a3a288', [T.SNOW]: '#eef3f6' };
 const FOG_COLOR = '#1b2733';
@@ -262,6 +263,29 @@ export function createView(canvas, sound) {
     }
     for (const [k, v] of works) if (!alive.has(k)) { dropWork(v); works.delete(k); } const sig = used.join(); if (sig !== treeSig) { treeSig = sig; clearTrees(new Set(used)); }
   }
+  // 과학 승리의 발사대: 계획이 나아갈수록 로켓이 한 토막씩 올라가고, 끝나면 날아오른다
+  let pads = new Map(), flights = [];
+  function padAt(step, tile, color) {
+    const g = new THREE.Group(), geo = [padGeometry(step), ...rocketStages(step, color)], ship = new THREE.Group(), o = center(G.map, tile); geo.forEach((x, i) => { const m = new THREE.Mesh(x, propMat); m.castShadow = m.receiveShadow = true; (i ? ship : g).add(m); });
+    ship.position.y = 0.05; g.add(ship); g.position.set(o.x, Math.max(0, groundY(tile)) + 0.04, o.z); g.rotation.y = 0.5; g.scale.setScalar(1.15); hideProps(tile); root.add(g); return { g, geo, ship };
+  }
+  const dropPad = v => { root.remove(v.g); v.geo.forEach(x => x.dispose()); };
+  function movePads(dt) {
+    const alive = new Set(); for (const s of G.space ?? []) {
+      if (s.tile < 0 || s.k < 0 || !(reveal || s.p === me || sees(s.tile))) continue; const key = [s.p, s.n, s.tile].join(); alive.add(key); let v = pads.get(key); if (!v) pads.set(key, v = padAt(s.n, s.tile, G.nations[s.p].color));
+      const n = 1 + Math.floor(s.k * 4); v.ship.children.forEach((m, i) => { m.visible = i < n; const want = i === n - 1 && s.k < 1 ? Math.max(0, 0.35 - (s.k * 4 % 1) * 0.7) : 0; m.position.y += (want - m.position.y) * Math.min(1, dt * 4); });
+    }
+    for (const [k, v] of pads) if (!alive.has(k)) { dropPad(v); pads.delete(k); }
+    flights = flights.filter(f => {
+      f.t += dt; const u = Math.max(0, f.t - 1.6), y = 0.5 * u * u + 0.12 * u ** 3, p = f.v.g.position; f.v.ship.position.y = 0.05 + y; f.v.ship.position.x = f.t > 0.6 && u < 1 ? (Math.random() - 0.5) * 0.02 : 0; f.fire.visible = f.t > 0.5; f.fire.scale.set(f.fat, (0.7 + Math.random() * 0.5) * Math.min(1.8, f.t), f.fat);
+      if ((f.puff += dt) > 0.07 && y < 30) { f.puff = 0; if (f.t > 0.4 && y < 2) effects.exhaust(root, p.x, p.y + 0.12, p.z, 3, true); if (y > 0.3) effects.exhaust(root, p.x, p.y + y * 1.15 - 0.2, p.z, 2, false); } if (f.t > 0.5 && !f.loud) { f.loud = true; hear('explosion', p.x, p.z); }
+      if (f.t < 9) return true; dropPad(f.v); f.fire.geometry.dispose(); return false;
+    });
+  }
+  function launch({ p, step, tile }) {
+    if (tile < 0 || !(reveal || p === me || sees(tile))) return; for (const [k, v] of pads) if (k === [p, step, tile].join()) { dropPad(v); pads.delete(k); }
+    const v = padAt(step, tile, G.nations[p].color), fire = new THREE.Mesh(flameGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })); fire.position.y = 0.06; v.ship.add(fire); disposables.push(fire.material); flights.push({ v, fire, t: 0, puff: 0, fat: [0.8, 1.6, 2.2][step] });
+  }
   // 건물 자리를 고르는 동안: 지을 수 있는 칸은 초록, 막힌 칸은 빨강. 가리킨 칸에는 지을 건물이 비쳐 보인다
   let plots = null, plotSig = '';
   function showPlots(p, hover) {
@@ -350,7 +374,7 @@ export function createView(canvas, sound) {
     disposables = []; unitViews = new Map(); geoms = new Map(); cityViews = new Map(); borders = []; borderMats = {}; kits = []; corpses = []; doomed = new Set(); effects.clear(); G = game; me = player; reveal = all ? new Uint8Array(G.owner.length).fill(2) : null; lastFx = G.tick; root = new THREE.Group(); scene.add(root);
     const { map } = G; fogNow = new Float32Array(map.w * map.h);
     fogTex = new THREE.DataTexture(fogNow, map.w, map.h, THREE.RedFormat, THREE.FloatType); fogTex.needsUpdate = true;
-    U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true }, { tex: true }); works = new Map(); worker = {}; crane = null; treeSig = plotSig = ''; plots = null;
+    U.uFog.value = fogTex; U.uGrid.value.set(map.w, map.h); U.uLines.value = all ? 0.25 : 1; flags = new Set(); propMat = lambert({ vertexColors: true }, { tex: true }); works = new Map(); worker = {}; crane = null; treeSig = plotSig = ''; plots = null; pads = new Map(); flights = [];
     dressRev = G.dressRev ?? 0; buildFlagMaterials(); buildTerrain(); buildRivers(); buildProps(); buildCities();
     rings = []; hoverRing = ring('#ffffff', 0.9, 0.97, 0.55);
     pathLine = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#fff4c2', size: 7, sizeAttenuation: false, depthTest: false, transparent: true })); pathLine.renderOrder = 5; pathLine.frustumCulled = false;
@@ -393,7 +417,7 @@ export function createView(canvas, sound) {
     sun.position.set(sx - 22, 34, sz - 14); sun.target.position.set(sx, 0, sz);
     if (Math.abs(sun.shadow.camera.right - s) > 1.5) { Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 110 }); sun.shadow.camera.updateProjectionMatrix(); }
     if (dressRev !== (G.dressRev ?? 0)) redress();
-    const walled = G.cities.map(ringSig).join(); if (cityRev !== G.cityRev || knownRev !== G.knownRev[me] || walled !== ringRev) { ringRev = walled; buildCities(); } moveWorks(); showPlots(place, hover);
+    const walled = G.cities.map(ringSig).join(); if (cityRev !== G.cityRev || knownRev !== G.knownRev[me] || walled !== ringRev) { ringRev = walled; buildCities(); } moveWorks(); movePads(dt); showPlots(place, hover);
     for (const f of G.fx) if (f[0] > lastFx) onFx(f); if (G.fx.length) lastFx = Math.max(lastFx, G.fx.at(-1)[0]); effects.move(root, dt); moveCorpses(dt);
     const alive = new Set(), crowd = new Map(), sel = new Set(selected), cityTiles = new Set(G.cities.map(c => c.tile)), hot = new Set((G.battles ?? []).flatMap(b => b.t ?? [])); let ringN = 0, walk = { d: Infinity }; const teams = new Map(), keyOf = u => `${u.tile}/${u.progress ? u.path[0] ?? -1 : -1}/${u.owner}/${u.kind}`;
     for (const u of G.units) if (!u.in) { const k = keyOf(u), t = teams.get(k); if (t) { t.n++; t.hp += health(u); t.sel ||= sel.has(u.id); } else teams.set(k, { n: 1, hp: health(u), sel: sel.has(u.id), i: 0, dir: 0, spot: -1 }); }
@@ -437,7 +461,7 @@ export function createView(canvas, sound) {
   function resize() { renderer.setSize(innerWidth, innerHeight, false); canvas.style.height = innerHeight + 'px'; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
   resize();
   return {
-    load, frame, pick, unitAt, project, resize, cam, unitPose, groundY, renderer,
+    load, frame, launch, pick, unitAt, project, resize, cam, unitPose, groundY, renderer,
     toggleGrid: () => (U.uLines.value = U.uLines.value ? 0 : 1),
     clampCam() { const { map } = G; cam.tx = THREE.MathUtils.clamp(cam.tx, 0, map.w * SQ3); cam.tz = THREE.MathUtils.clamp(cam.tz, 0, map.h * 1.5); cam.tdist = THREE.MathUtils.clamp(cam.tdist, 6, 62); },
   };
