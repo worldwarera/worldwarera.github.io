@@ -12,7 +12,7 @@ import { nationHtml, religionHtml, diplomacyHtml, peacePlan, newDeal, askHtml } 
 import { BELIEFS, might, keep, ERAS, TECHS, TECH, GOVS, POLICIES, UNITS, BUILDINGS, unlockList, CULTURE_GOAL } from '../src/data.js';
 import { landsOf, generateMap, isPassable, isWater, T, RESOURCES, startScore, SIZES, TYPES } from '../src/mapgen.js';
 import { center, tileAt, distance, neighbors, neighbor, cornerOffset, within } from '../src/hex.js';
-import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe } from '../src/rival.js'; import { extra, halves, packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
+import { runAI } from '../src/ai.js'; import { GOALS, techPlan } from '../src/plan.js'; import { rivalOf, commonFoe, alarm, sameAlarm } from '../src/rival.js'; import { extra, halves, packOf } from '../src/squad.js'; import { guideHtml } from '../src/guide.js'; import { cityHtml, topHtml } from '../src/ui.js'; import { makeNations, nationsOf, settleLooks } from '../src/names.js'; import { makeRng } from '../src/rng.js';
 
 // 시험용 판: 도시마다 역할을 미리 정해 둔다. 역할이 없을 때는 따로 시험한다
 const createGame = o => { const G = newGame(o); for (const c of G.cities) { c.role = 'work'; recalc(G, c); } return G; };
@@ -426,6 +426,15 @@ test('속한 국가는 다른 국가에 독립 지원을 부탁한다', () => {
 test('AI는 처음에 승리 목표를 고르게 나눠 갖고, 앞서가는 나라를 견제한다', () => {
   const G = createGame(opt('aims')); step(G); runAI(G, () => true); const n = {}; for (const m of G.mind) n[m.style.aim] = (n[m.style.aim] ?? 0) + 1; assert.deepEqual(n, { conquest: 2, science: 2, culture: 2, religion: 2 });
   for (const s of G.S) for (let i = 0; i < 8; i++) if (G.S[i] !== s) s.met.add(i); G.tick = 500 * SEC; G.S[3].cul = CULTURE_GOAL * 0.8; assert.equal(rivalOf(G, 1), 3); assert.equal(rivalOf(G, 3), -1); assert.ok(commonFoe(G, 1, 2));
+});
+test('승리가 눈앞인 국가가 나오면 AI는 손을 끊고, 서로의 싸움을 멈추고, 함께 친다', () => {
+  const G = world('alarm'); G.noEvents = true; G.prepTime = 0; G.tick = 700 * SEC; for (const s of G.S) { s.sup = 80; s.rel.fill(20); s.gold = 3000; } assert.equal(alarm(G, 1), null);
+  const caps = G.nations.map(n => G.cities.find(c => c.owner === n.id)); for (const c of caps) { G.known.forEach(k => k.add(c.id)); for (let i = 0; i < 14; i++) addUnit(G, 'musketeer', c.owner, c.tile); } indexUnits(G);
+  G.S[0].project = 2; G.tick += SEC; const a = alarm(G, 1); assert.equal(a.i, 0); assert.equal(a.how, 'science'); assert.ok(a.u > 0.7); assert.equal(alarm(G, 0), null); assert.ok(sameAlarm(G, 1, 2)); assert.ok(!sameAlarm(G, 0, 1));
+  G.S[1].ally.add(0); G.S[0].ally.add(1); G.S[1].allyEnd[0] = G.S[0].allyEnd[1] = G.tick + 9e5; const deal = { term: 0, per: 60, turn: 0, aterm: 600, pact: [], give: { gold: 200, sci: 0, faith: 0, pg: 0, ps: 0, pf: 0, res: {}, map: false, pass: false, war: null, city: null, sub: null, rid: null, part: null } }; deal.want = { ...deal.give, gold: 0 };
+  const from = p => judge(G, 2, { ...deal, from: p, to: 2 }); assert.ok(from(0) < 0); assert.ok(from(3) > 0); // 돈을 줘도 선두의 거래는 받지 않는다
+  war(G, 2, 3); const calm = judge(G, 3, { ...deal, give: deal.want, pact: ['peace'], from: 2, to: 3 }); assert.ok(calm > 0); // 함께 막을 국가와는 바로 평화를 맺는다
+  for (let i = 0; i < 90 * SEC && !(G.S[0].war.size > 1); i++) { step(G); runAI(G, p => p !== 0); } assert.ok(!G.S[1].ally.has(0)); assert.ok(G.S[0].war.size > 1, [...G.S[0].war].join());
 });
 test('항복하면 바로 멸망하고 지도 전체를 관전한다', () => {
   const G = world('giveup'), n = G.nations.length, c = G.cities.find(c => c.owner === 0), at = c.tile, need = capNeed(G); assert.equal(command(G, 0, { t: 'giveup' }), ''); assert.equal(G.S[0].alive, false); assert.ok(!G.units.some(u => u.owner === 0)); assert.ok(!G.cities.includes(c)); assert.equal(G.owner[at], -1); assert.ok(capNeed(G) <= need); assert.ok(G.fog[0].every(v => v === 2)); assert.equal(G.known[0].size, G.cities.length); assert.notEqual(command(G, 0, { t: 'giveup' }), '');

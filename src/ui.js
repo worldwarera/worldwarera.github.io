@@ -49,16 +49,18 @@ export function chances(G, me) {
 }
 // 유닛을 만들 때 필요한 자원. 지금 가지고 있는지 색과 표시로 보여 준다
 export const needRes = (G, me, key) => { const r = RESOURCES.find(r => r?.key === key), ok = hasResource(G, me, key); return `<span class="rq ${ok ? 'ok' : ''}">${r.icon} ${r.name} ${ok ? '✓ 있음' : r.era > G.S[me].era ? `✕ ${ERAS[r.era]} 시대부터` : '✕ 없음'}</span>`; };
-export function politicsHtml(G, me) {
+export function politicsHtml(G, me, tab = '') { // tab: 휴대폰에서 보는 쪽. 비어 있으면 모두 한 화면에
   const s = G.S[me], cost = 15 + s.era * 25, card = (k, d, on, act, extra) => { const why = on ? '' : polProblem(G, me, d) || extra; return `<button class="card ${on ? 'now' : why ? 'lock' : 'open'}" ${on || why ? 'disabled' : cmd(act)}><b>${d.name}</b><em>${d.text ?? fxText(d.fx)}</em><small>${on ? '시행 중' : why || ERAS[d.era] + ' 시대'}</small></button>`; };
-  return `<p class="lead">제도를 바꾸면 20초 동안 혼란이 와서 산출이 절반이 됩니다.${s.chaos ? ` <b>혼란이 ${s.chaos}초 남았습니다.</b>` : ''}</p><h3>정치 제도</h3><div class="cards">${Object.entries(GOVS).map(([k, d]) => card(k, d, s.gov === k, { t: 'gov', id: k }, s.chaos ? '혼란이 끝난 뒤에 바꿀 수 있습니다' : '')).join('')}</div>
-  <h3>정책 <small>바꿀 때마다 금 ${cost}</small></h3><div class="pol">${Object.entries(POLICY_KINDS).map(([kind, name]) => `<section><h4>${name}</h4>${Object.entries(POLICIES).filter(([, d]) => d.kind === kind).map(([k, d]) => card(k, d, s.pol[kind] === k, { t: 'policy', id: k }, s.gold < cost ? `금 ${cost}이 필요합니다` : '')).join('')}</section>`).join('')}</div>`;
+  const kinds = Object.entries(POLICY_KINDS), govs = `<div class="cards">${Object.entries(GOVS).map(([k, d]) => card(k, d, s.gov === k, { t: 'gov', id: k }, s.chaos ? '혼란이 끝난 뒤에 바꿀 수 있습니다' : '')).join('')}</div>`, list = kind => Object.entries(POLICIES).filter(([, d]) => d.kind === kind).map(([k, d]) => card(k, d, s.pol[kind] === k, { t: 'policy', id: k }, s.gold < cost ? `금 ${cost}이 필요합니다` : '')).join('');
+  if (tab) return `<div class="ctabs ptabs">${[['gov', '정치 제도', GOVS[s.gov].name], ...kinds.map(([k, name]) => [k, name, POLICIES[s.pol[k]]?.name ?? '없음'])].map(([k, name, now]) => `<button class="${tab === k ? 'on' : ''}" data-ui="pt:${k}">${name}<small>${now}</small></button>`).join('')}</div><p class="lead">${tab === 'gov' ? `바꾸면 20초 동안 혼란이 와서 산출이 절반이 됩니다.${s.chaos ? ` <b>${s.chaos}초 남았습니다.</b>` : ''}` : `바꿀 때마다 금 ${cost}이 듭니다.`}</p>${tab === 'gov' ? govs : `<div class="cards">${list(tab)}</div>`}`;
+  return `<p class="lead">제도를 바꾸면 20초 동안 혼란이 와서 산출이 절반이 됩니다.${s.chaos ? ` <b>혼란이 ${s.chaos}초 남았습니다.</b>` : ''}</p><h3>정치 제도</h3>${govs}
+  <h3>정책 <small>바꿀 때마다 금 ${cost}</small></h3><div class="pol">${kinds.map(([kind, name]) => `<section><h4>${name}</h4>${list(kind)}</section>`).join('')}</div>`;
 }
 const points = (G, i, me) => i === me || !G.guest ? score(G, i) : G.S[i].score ?? 0;
 export function victoryHtml(G, me) {
   const s = G.S[me], N = G.nations, met = N.filter(n => n.id === me || s.met.has(n.id)).filter(n => G.S[n.id].alive), caps = i => new Set(G.cities.filter(c => c.capital && (c.owner === i || (G.S[c.owner].lord === i && G.S[c.owner].tie === 'colony')) && (i === me || G.known[me].has(c.id))).map(c => c.home)).size, need = capNeed(G);
   const list = (val, max, text) => met.map(n => [n, val(n.id)]).sort((a, b) => b[1] - a[1]).filter(([n], i) => i < 3 || n.id === me).map(([n, v]) => `<div class="rank ${n.id === me ? 'me' : ''}">${flagSvg(n)}<span>${n.name}</span><small>${text(v)}</small>${bar(v / max)}</div>`).join('');
-  return `<p class="lead">네 가지 중 하나만 먼저 이루면 이깁니다.</p><div class="wins">
+  return `<p class="lead">네 가지 중 하나만 먼저 이루면 이깁니다. 누군가 승리에 가까워지면 AI 국가들이 그 국가와 손을 끊고 힘을 합쳐 막으니, 마지막 단계에는 지킬 군대도 준비하세요.</p><div class="wins">
   <section><h3>${WIN.conquest}</h3><p>모든 수도의 절반인 ${need}곳을 차지하거나(우리 수도와 식민지의 수도도 셉니다), 남은 모든 국가를 거느립니다.</p>${list(caps, need, v => `수도 ${v}/${need}`)}</section>
   <section><h3>${WIN.science}</h3><p>현대 기술 ${SPACE_NEED}개를 연구한 뒤 도시에서 인공위성, 달 착륙, 우주 이민선을 차례로 완성합니다. 준비를 시작하면 모든 국가의 화면에 진행 상황이 뜹니다.</p>${list(i => G.S[i].project, 3, v => `${v}/3단계`)}</section>
   <section><h3>${WIN.culture}</h3><p>문화 ${n0(CULTURE_GOAL)}을 모으고 다른 모든 국가보다 15% 앞섭니다.</p>${list(i => G.S[i].cul, CULTURE_GOAL, n0)}</section>
