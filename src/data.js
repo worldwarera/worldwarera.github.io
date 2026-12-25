@@ -123,9 +123,10 @@ export const BELIEFS = {
   harvest: { name: '풍요', fx: { food: 0.12 }, bad: { prod: -0.08 } }, diligence: { name: '근면', fx: { prod: 0.1 }, bad: { growth: -0.18 } }, pilgrim: { name: '순례', fx: { gold: 0.15 }, bad: { wall: -0.18 } }, wisdom: { name: '깨달음', fx: { sci: 0.12 }, bad: { atk: -0.06 } }, sacredart: { name: '성스러운 예술', fx: { cul: 0.18 }, bad: { gold: -0.1 } },
   charity: { name: '자선', fx: { growth: 0.25 }, bad: { gold: -0.12 } }, holywar: { name: '성전', fx: { atk: 0.08, army: 0.08 }, bad: { rel: -0.4, sci: -0.05 } }, guardian: { name: '수호', fx: { wall: 0.2, heal: 0.5 }, bad: { build: -0.15 } }, zeal: { name: '열정', fx: { spread: 0.35, faith: 0.15 }, bad: { sci: -0.1 } }, harmony: { name: '화합', fx: { rel: 0.3, faith: 0.1 }, bad: { army: -0.15 } },
 };
-// AI 난이도: 자원과 규칙은 모두 같고, 마음을 정하는 데 걸리는 시간만 다르다
+// AI 난이도: 자원과 규칙은 모두 같다. 마음을 정하는 데 걸리는 시간이 다르고, 쉬움은 땅과 군대도 덜 욕심낸다
+// towns: 도시를 몇 개까지 세울지, army: 군대를 얼마나 갖추려 하는지, bold: 전쟁과 협박을 얼마나 쉽게 하는지, spend: 금으로 바로 완성하는 일이 얼마나 잦은지
 // think: 몇 틱마다 생각하는지, tech/build/faith: 고를 것이 생긴 뒤 망설이는 시간(초), slow: 정치, 외교, 구매를 살피는 간격의 배수
-export const LEVELS = { easy: { name: '쉬움', think: 90, tech: 30, build: 20, faith: 90, slow: 2.2 }, normal: { name: '보통', think: 45, tech: 10, build: 7, faith: 40, slow: 1.4 }, hard: { name: '어려움', think: 30, tech: 3, build: 2, faith: 15, slow: 1 }, expert: { name: '매우 어려움', think: 20, tech: 0, build: 0, faith: 0, slow: 0.7 } }, LEVEL_KEYS = Object.keys(LEVELS);
+export const LEVELS = { easy: { name: '쉬움', think: 90, tech: 45, build: 40, faith: 120, slow: 2.5, towns: 5, army: 0.6, bold: 0.5, spend: 0.35 }, normal: { name: '보통', think: 45, tech: 10, build: 7, faith: 40, slow: 1.4 }, hard: { name: '어려움', think: 30, tech: 3, build: 2, faith: 15, slow: 1 }, expert: { name: '매우 어려움', think: 20, tech: 0, build: 0, faith: 0, slow: 0.7 } }, LEVEL_KEYS = Object.keys(LEVELS);
 export const levelOf = (opts, p) => LEVEL_KEYS[opts?.ai?.[p]] ?? (Object.hasOwn(LEVELS, opts?.level ?? '') ? opts.level : 'normal');
 export const FOUND_FAITH = 45, FAITH_SHARE = 0.8, FAITH_CITY = 2 / 3, FAITH_HOLD = 180; // 종교 승리: 살아 있는 국가의 80%가, 저마다 도시 3분의 2 넘게 180초 동안 믿는다
 

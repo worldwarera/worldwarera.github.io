@@ -172,12 +172,12 @@ function religion(G, p, m, units, cities, do_) {
 function produce(G, p, m, units, army, cities, do_) {
   const s = G.S[p], st = m.style, war = s.war.size > 0, count = k => units.filter(u => u.kind === k).length + cities.reduce((a, c) => a + c.queue.filter(q => q === 'u:' + k).length, 0);
   const queuedArmy = cities.reduce((a, c) => a + c.queue.filter(q => q[0] === 'u' && !['u:settler', 'u:scout'].includes(q)).length, 0), have = army.length + queuedArmy;
-  const want = cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.inc.gold > 0 ? Math.min(2, s.gold / 2500) : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.7 : 0) + (st.aim === 'conquest' ? 0.6 : 0) + ((m.arm ?? 0) > G.tick ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
+  const want = (m.lv.army ?? 1) * cities.length * (0.8 + st.army * 0.45 + (war ? 1.2 : 0) + (s.inc.gold > 0 ? Math.min(2, s.gold / 2500) : 0) + (m.fear ? 0.8 : 0) + (m.prey >= 0 || m.rival >= 0 ? 0.7 : 0) + (st.aim === 'conquest' ? 0.6 : 0) + ((m.arm ?? 0) > G.tick ? 1.2 : 0)) + 1, rich = s.inc.gold > 0 || s.gold > 150; let sites = null;
   for (const c of cities) {
     if (!ripe(G, m, 'c' + c.id, !c.queue.length, m.lv.build)) continue; const can = k => !buildProblem(G, c, k); let pick = null; // 유닛 줄
     if ((have < cities.length || !wallOf(c) && !m.guards?.has(c.id) && !within(G.map, c.tile, 2).some(t => G.at.get(t)?.some(u => u.owner === p && UNITS[u.kind].str && u.kind !== 'scout'))) && can('u:warrior')) pick = bestUnit(G, c, st);
     else if (can('u:scout') && count('scout') < 1 && G.tick < 600 * SEC && s.era < 2) pick = 'u:scout';
-    else if (!war && can('u:settler') && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < 12 && (sites ??= allSites(G, p, m, cities, units)).length > count('settler')) pick = 'u:settler';
+    else if (!war && can('u:settler') && count('settler') < 1 + (cities.length > 3) && c.pop >= 2 && cities.length < (m.lv.towns ?? 12) && (sites ??= allSites(G, p, m, cities, units)).length > count('settler')) pick = 'u:settler';
     if (!pick) { const opts = [];
       if (have < want && rich && can('u:warrior')) opts.push([bestUnit(G, c, st), 0.045 * st.army * (war ? 3 : 1) * (1 - have / want * 0.6)]);
       const ship = portOk(G, c) && ['battleship', 'frigate', 'galley'].find(k => can('u:' + k)); if (ship && rich) { const ships = army.filter(u => UNITS[u.kind].dom === 'sea').length + cities.reduce((a, x) => a + x.queue.filter(q => UNITS[q.slice(2)]?.dom === 'sea').length, 0), goal = cities.filter(x => coastal(G, x)).length * (G.opts.type === 'pangaea' ? 0.15 : 0.35) * (0.7 + st.army * 0.3) * (war ? 1.5 : 1) + (G.tick - (m.over ?? -1e9) < 60 * SEC ? 2 : 0) + (units.some(u => u.over >= 0) || m.wantShip ? 1 : 0); if (ships < goal) opts.push(['u:' + ship, 0.05 * (1 - ships / goal * 0.6) * (war ? 2 : 1) * (G.tick - (m.over ?? -1e9) < 60 * SEC && ships < 2 || ships < 1 && units.some(u => u.over >= 0) ? 4 : 1)]); }
@@ -194,7 +194,7 @@ function produce(G, p, m, units, army, cities, do_) {
     }
     if (pick) do_({ t: 'build', city: c.id, item: pick });
   }
-  if (every(G, m, 'buy', 6)) for (let i = 0; i < 4; i++) {
+  if (every(G, m, 'buy', 6) && G.rng.next() < (m.lv.spend ?? 1)) for (let i = 0; i < 4; i++) {
     const [best] = cities.flatMap(c => Object.entries(LINES).filter(([, l]) => c[l.q].length && c[l.q][0][0] !== 'p' && c[l.p] > 0 && c[l.p] < 1e8).map(([line, l]) => ({ c, line, g: buyCost(G, c, l) }))).sort((a, b) => (war ? (b.line === 'u') - (a.line === 'u') : 0) || a.g - b.g);
     if (best && s.gold > best.g + (war ? 10 : 60 + s.era * 40)) do_({ t: 'buy', city: best.c.id, line: best.line }); else break;
   }
@@ -252,7 +252,7 @@ function diplomacy(G, p, m, do_) {
     if (s.lord < 0 && G.tick * G.speed > 600 * SEC && G.rng.next() < st.aggr * 0.05) { // 센 나라는 남의 속한 국가를 내놓으라고 하거나, 자기를 겨눈 동맹을 깨라고 한다
       const o = calm.find(o => !s.ally.has(o) && G.S[o].lord < 0 && s.rel[o] < 30 && mine > power(G, o) * 2.2 && (subjectsOf(G, o).length || G.S[o].ally.size)); if (o !== undefined) { const sub = subjectsOf(G, o)[0]; if (ask(o, { threat: true, want: sub !== undefined ? mine > power(G, o) * 3.2 ? { sub } : { rid: sub } : { part: -1 } }, 240)) return; }
     }
-    const prey = calm.filter(o => s.lord < 0 && !s.ally.has(o) && G.S[o].lord < 0 && mine > power(G, o) * 1.9 && s.rel[o] < 30 && G.tick * G.speed > 420 * SEC); if (prey.length && G.rng.next() < st.aggr * 0.12) { const o = G.rng.pick(prey), big = mine > power(G, o) * 3.2 && has(G, p, 'kingship'); ask(o, big ? { threat: true, pact: [has(G, p, 'navigation') && mine > power(G, o) * 5 ? 'colony' : 'protect'] } : { threat: true, want: { gold: Math.max(20, Math.floor(G.S[o].gold * 0.35 / 5) * 5) } }, 240); }
+    const prey = calm.filter(o => s.lord < 0 && !s.ally.has(o) && G.S[o].lord < 0 && mine > power(G, o) * 1.9 && s.rel[o] < 30 && G.tick * G.speed > 420 * SEC); if (prey.length && G.rng.next() < st.aggr * 0.12 * (m.lv.bold ?? 1)) { const o = G.rng.pick(prey), big = mine > power(G, o) * 3.2 && has(G, p, 'kingship'); ask(o, big ? { threat: true, pact: [has(G, p, 'navigation') && mine > power(G, o) * 5 ? 'colony' : 'protect'] } : { threat: true, want: { gold: Math.max(20, Math.floor(G.S[o].gold * 0.35 / 5) * 5) } }, 240); }
   }
   // 전쟁은 초반 6분이 지나고, 힘이 앞서고, 사이가 나쁜 이웃이 있을 때만 고민한다. 협박을 무시한 나라는 더 쉽게 노린다
   if (foesOf(G, p).length) m.next.war = G.tick + 150 * SEC; if (s.lord >= 0 || s.war.size || s.sup < 35 || (m.next.war ?? 0) > G.tick || G.tick * G.speed < 540 * SEC || s.chaos) return; const cities = citiesOf(G, p);
@@ -260,7 +260,7 @@ function diplomacy(G, p, m, do_) {
     if (warProblem(G, p, o)) continue; const near = G.cities.filter(c => c.owner === o && G.known[p].has(c.id)); if (!near.length) continue; const d = Math.min(...near.map(c => Math.min(...cities.map(x => distance(G.map, x.tile, c.tile))))); if (d > 13) continue; const walk = near.some(c => landReach(G, p, o).has(c.tile)); if (!walk && (!has(G, p, 'sailing') || near.some(c => cities.some(x => lands(G)[x.tile] === lands(G)[c.tile])))) continue; // 남의 닫힌 국경에 막혀 걸어갈 수 없는 상대와는 싸우지 않는다
     if (G.units.filter(u => u.owner === p && u.guard === undefined && UNITS[u.kind].str && !UNITS[u.kind].dom && u.kind !== 'scout').length < 10 + s.era) { m.arm = G.tick + 90 * SEC; continue; }
     const side = [o, ...G.S[o].ally, ...(G.S[o].lord >= 0 ? [G.S[o].lord] : [])].filter(x => !s.ally.has(x)).reduce((a, x) => a + power(G, x) * (x === o ? 1 : 0.6), 0), gang = met.filter(x => x !== o && atWar(G, x, o)).reduce((a, x) => a + power(G, x) * 0.5, 0), ratio = (mine + gang) / (side + 8), keen = o === m.rival ? 4 : o === m.prey ? 3 : 1, just = (s.cause[o] ?? 0) > G.tick; // 우리 상대와 이미 싸우는 국가, 상대의 동맹국까지 셈에 넣는다
-    if (ratio > (o === m.rival ? 1.1 : 1.3) && !(m.fear && keen < 2 && ratio < 2.2) && G.rng.next() < Math.max(st.aggr, keen > 3 ? 0.5 : 0) * 0.09 * keen * (just ? 5 : 1) * (s.r >= 0 && G.S[o].r === s.r ? 0.25 : 1) * Math.min(2.5, ratio) * (s.rel[o] < 0 ? 1.6 : 1)) { do_({ t: 'war', to: o }); return; }
+    if (ratio > (o === m.rival ? 1.1 : 1.3) / (m.lv.bold ? 0.85 : 1) && !(m.fear && keen < 2 && ratio < 2.2) && G.rng.next() < (m.lv.bold ?? 1) * Math.max(st.aggr, keen > 3 ? 0.5 : 0) * 0.09 * keen * (just ? 5 : 1) * (s.r >= 0 && G.S[o].r === s.r ? 0.25 : 1) * Math.min(2.5, ratio) * (s.rel[o] < 0 ? 1.6 : 1)) { do_({ t: 'war', to: o }); return; }
   }
 }
 const lighter = t => { const x = { ...Object.fromEntries(['gold', 'sci', 'cul', 'faith'].map(k => [k, Math.floor(t[k] / 10) * 5])), res: {} }; if (burden(x) < TAX_MIN) x.gold = TAX_MIN; return x; }, army_ = (G, p) => G.units.filter(u => u.owner === p && UNITS[u.kind].str).length;
